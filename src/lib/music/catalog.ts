@@ -64,7 +64,7 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   const searchTerm = terms.join(" ").trim() || "top bollywood pop hits 2025";
   const country = langMeta ? langMeta.countryCode.toUpperCase() : "IN";
 
-  const [itunesPrimary, itunesSecondarySeed, spotifyTracks, audiusTracks] = await Promise.all([
+  const [itunesPrimary, itunesSecondarySeed, itunesTertiarySeed, spotifyTracks, audiusTracks] = await Promise.all([
     filters.fullOnly
       ? Promise.resolve([])
       : searchItunesTracks(searchTerm, {
@@ -73,23 +73,47 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
           offset,
           languageHint: filters.language || undefined,
         }),
-    !filters.fullOnly && langMeta && langMeta.searchSeeds[1] && offset === 0 && !filters.query?.trim()
+    !filters.fullOnly && langMeta && langMeta.searchSeeds[1] && !filters.query?.trim()
       ? searchItunesTracks(langMeta.searchSeeds[1], {
           country,
           limit: 15,
+          offset,
+          languageHint: filters.language || undefined,
+        })
+      : Promise.resolve([]),
+    !filters.fullOnly && langMeta && langMeta.searchSeeds[2] && !filters.query?.trim()
+      ? searchItunesTracks(langMeta.searchSeeds[2], {
+          country,
+          limit: 15,
+          offset,
           languageHint: filters.language || undefined,
         })
       : Promise.resolve([]),
     filters.fullOnly ? Promise.resolve([]) : searchSpotifyTracks(searchTerm, 12),
-    searchAudiusTracks(searchTerm, {
-      limit: filters.fullOnly ? limit : 8,
-      languageHint: filters.language || undefined,
-    }),
+    filters.fullOnly || !filters.language || filters.language === "english" || filters.language === "hindi"
+      ? searchAudiusTracks(searchTerm, {
+          limit: filters.fullOnly ? limit : 6,
+          languageHint: filters.language || undefined,
+        })
+      : Promise.resolve([]),
   ]);
 
   let combined = dedupeTracks([
-    ...(filters.fullOnly ? audiusTracks : [...itunesPrimary, ...itunesSecondarySeed, ...spotifyTracks, ...audiusTracks]),
+    ...(filters.fullOnly
+      ? audiusTracks
+      : [...itunesPrimary, ...itunesSecondarySeed, ...itunesTertiarySeed, ...spotifyTracks, ...audiusTracks]),
   ]);
+
+  if (filters.language && filters.language !== "punjabi" && !filters.query?.trim()) {
+    const filtered = combined.filter(
+      (t) =>
+        !(
+          t.artistName.toLowerCase().includes("karan aujla") ||
+          t.artistName.toLowerCase().includes("diljit dosanjh")
+        )
+    );
+    if (filtered.length >= 6) combined = filtered;
+  }
 
   // If filtering by decade without exact year, enrich with decade seeds and prioritize original-era releases
   if (filters.decade && !filters.fullOnly) {

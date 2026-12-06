@@ -69,6 +69,7 @@ export function PersistentPlayer() {
 
   const { isSongFavorited, toggleFavoriteSong } = useAuth();
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
+  const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
   const [lyrics, setLyrics] = useState<{
     loading: boolean;
     plain: string | null;
@@ -100,11 +101,10 @@ export function PersistentPlayer() {
     };
   }, [currentTrack, isExpanded, activeTab]);
 
-  const ytHostClass = youtubeMode
-    ? isExpanded
+  const ytHostClass =
+    youtubeMode && isExpanded && showVideoInFullscreen
       ? "fixed z-[60] top-24 left-4 right-4 lg:left-[max(2rem,calc(50%-34rem))] lg:right-[51%] aspect-video max-h-[380px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
-      : "fixed bottom-24 right-4 z-30 w-44 sm:w-52 aspect-video rounded-2xl overflow-hidden border border-purple-500/40 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
-    : "fixed -left-[9999px] top-0 w-10 h-10 opacity-0 pointer-events-none overflow-hidden";
+      : "fixed -bottom-64 -right-64 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-10 overflow-hidden";
 
   if (!currentTrack) {
     return <div ref={registerYtContainer} className={ytHostClass} aria-hidden="true" />;
@@ -162,17 +162,27 @@ export function PersistentPlayer() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => void toggleYouTubeMode()}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                      youtubeMode
-                        ? "bg-red-600/20 border-red-500/60 text-red-300"
-                        : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
-                    }`}
-                  >
-                    <Video className="w-3.5 h-3.5" />
-                    {youtubeMode ? "YouTube Active" : "Full Video (YouTube)"}
-                  </button>
+                  {youtubeMode ? (
+                    <button
+                      onClick={() => setShowVideoInFullscreen((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                        showVideoInFullscreen
+                          ? "bg-purple-600/25 border-purple-400 text-purple-200"
+                          : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
+                      }`}
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      {showVideoInFullscreen ? "Show Artwork" : "Show Video"}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => void toggleYouTubeMode()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10 transition"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      Full Track (YT)
+                    </button>
+                  )}
                   <a
                     href={`https://music.youtube.com/search?q=${encodeURIComponent(`${currentTrack.title} ${currentTrack.artistName}`)}`}
                     target="_blank"
@@ -196,11 +206,11 @@ export function PersistentPlayer() {
 
               {/* Body */}
               <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                {/* Left Artwork / Video */}
+                {/* Left Artwork / Optional Video */}
                 <div className="lg:col-span-6 flex flex-col items-center">
-                  {youtubeMode ? (
+                  {youtubeMode && showVideoInFullscreen ? (
                     <div className="w-full aspect-video max-h-[380px] rounded-2xl border border-white/10 bg-black/40 flex items-center justify-center text-xs text-zinc-500">
-                      Playing Full Official Track...
+                      Loading Video...
                     </div>
                   ) : (
                     <motion.div

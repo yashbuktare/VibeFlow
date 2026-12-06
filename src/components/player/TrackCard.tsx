@@ -21,7 +21,8 @@ export function TrackCard({
   sourceContext = "discover",
   compact = false,
 }: TrackCardProps) {
-  const { currentTrack, isPlaying, playTrack, togglePlay, addToQueue } = usePlayer();
+  const { currentTrack, isPlaying, playTrack, togglePlay, addToQueue, youtubeAvailable } = usePlayer();
+  const isFullPlayable = Boolean(track.isFullTrack || youtubeAvailable);
   const { isSongFavorited, toggleFavoriteSong, playlists, refreshLibrary } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
@@ -136,12 +137,12 @@ export function TrackCard({
           </span>
           <span
             className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider backdrop-blur-md border ${
-              track.isFullTrack
+              isFullPlayable
                 ? "bg-emerald-500/25 border-emerald-400/40 text-emerald-200"
                 : "bg-black/60 border-white/10 text-zinc-300"
             }`}
           >
-            {track.isFullTrack ? "Full" : "30s"}
+            {isFullPlayable ? "Full" : "30s"}
           </span>
         </div>
 

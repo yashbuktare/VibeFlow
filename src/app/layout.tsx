@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import { Providers } from "@/components/layout/Providers";
 
@@ -40,6 +42,8 @@ export default function RootLayout({
     >
       <body className="min-h-full bg-[#06060b] text-zinc-100 font-sans selection:bg-purple-500/30 selection:text-white">
         <Providers>{children}</Providers>
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

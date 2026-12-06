@@ -161,9 +161,6 @@ export function PersistentPlayer() {
         </button>
 
         <div className="space-y-2 text-center">
-          <span className="inline-block px-3 py-1 rounded-full bg-purple-500/20 border border-purple-500/40 text-[11px] font-semibold text-purple-200">
-            1 Free Song Preview Used
-          </span>
           <h3 className="text-2xl font-extrabold text-white">
             Sign in to Keep Listening
           </h3>
@@ -178,7 +175,7 @@ export function PersistentPlayer() {
           onClick={() => setAuthGateOpen(false)}
           className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-bold text-white flex items-center justify-center hover:opacity-95 transition"
         >
-          Sign In with Email / Magic Link
+          Sign In / Create Account
         </Link>
 
         {activeSocials.length > 0 && (

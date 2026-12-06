@@ -239,6 +239,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [nextTrack]);
 
   useEffect(() => {
+    if (!playbackNotice) return;
+    const t = setTimeout(() => setPlaybackNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [playbackNotice]);
+
+  useEffect(() => {
     if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : volume;
     }
@@ -269,12 +275,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [loadAndPlayAudio, queue, recordHistory]
   );
 
-  const addToQueue = useCallback((track: Track) => {
-    setQueue((prev) => {
-      if (prev.some((t) => t.id === track.id)) return prev;
-      return [...prev, track];
-    });
-  }, []);
+  const addToQueue = useCallback(
+    (track: Track) => {
+      setQueue((prev) => {
+        if (prev.some((t) => t.id === track.id)) {
+          setPlaybackNotice(`"${track.title}" is already in queue`);
+          return prev;
+        }
+        const next = [...prev, track];
+        if (currentIndex === -1 || prev.length === 0) {
+          setCurrentIndex(0);
+          void loadAndPlayAudio(track, false);
+        }
+        setPlaybackNotice(`Added "${track.title}" to queue`);
+        return next;
+      });
+    },
+    [currentIndex, loadAndPlayAudio]
+  );
 
   const removeFromQueue = useCallback(
     (index: number) => {

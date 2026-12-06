@@ -24,6 +24,11 @@ body {
   scroll-behavior: smooth;
 }
 
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
 /* Custom sleek dark scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

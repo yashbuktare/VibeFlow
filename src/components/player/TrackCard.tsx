@@ -127,17 +127,18 @@ export function TrackCard({
           loading="lazy"
           className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-80 group-hover:opacity-100 transition" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-80 group-hover:opacity-100 transition" />
 
         {/* Year/Decade badge */}
-        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/65 backdrop-blur-md text-zinc-200 border border-white/10">
+        <span className="pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/65 backdrop-blur-md text-zinc-200 border border-white/10">
           {track.releaseYear}
         </span>
 
         {/* Play Button */}
         <button
+          type="button"
           onClick={handlePlay}
-          className={`absolute bottom-3 right-3 w-11 h-11 rounded-full flex items-center justify-center shadow-xl transition ${
+          className={`z-10 absolute bottom-3 right-3 w-11 h-11 rounded-full flex items-center justify-center shadow-xl transition ${
             isCurrent && isPlaying
               ? "bg-pink-500 text-white scale-100"
               : "bg-gradient-to-r from-purple-600 to-pink-600 text-white opacity-95 group-hover:scale-110"

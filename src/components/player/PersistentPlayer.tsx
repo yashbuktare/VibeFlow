@@ -507,6 +507,13 @@ export function PersistentPlayer() {
         )}
       </AnimatePresence>
 
+      {/* Floating Status Toast */}
+      {playbackNotice && !isExpanded && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full glass-panel border border-purple-500/40 text-xs font-medium text-purple-100 shadow-xl">
+          {playbackNotice}
+        </div>
+      )}
+
       {/* Persistent Bottom Mini-Player */}
       <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0b14]/90 backdrop-blur-xl border-t border-white/10">
         {/* Top thin progress bar */}

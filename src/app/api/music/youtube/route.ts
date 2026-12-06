@@ -36,10 +36,13 @@ export async function GET(req: NextRequest) {
   const res = NextResponse.json(result);
 
   if (!user && !existingTrial && result.videoId) {
+    const isHttps =
+      req.nextUrl.protocol === "https:" ||
+      req.headers.get("x-forwarded-proto") === "https";
     res.cookies.set(TRIAL_COOKIE, trackKey, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttps,
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });

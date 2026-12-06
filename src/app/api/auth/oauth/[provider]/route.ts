@@ -7,7 +7,7 @@ const ALLOWED_PROVIDERS: Record<string, Provider> = {
   google: "google",
   apple: "apple",
   twitter: "twitter",
-  x: "twitter",
+  x: "x",
   github: "github",
   discord: "discord",
   spotify: "spotify",

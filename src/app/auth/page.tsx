@@ -4,21 +4,13 @@ import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Disc3, Lock, Mail, Sparkles, User, Wand2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-
-const OAUTH_PROVIDERS = [
-  { id: "google", label: "Google", bg: "bg-white text-black hover:bg-zinc-200" },
-  { id: "apple", label: "Apple", bg: "bg-zinc-900 text-white border border-white/15 hover:bg-zinc-800" },
-  { id: "twitter", label: "X / Twitter", bg: "bg-black text-white border border-white/15 hover:bg-zinc-900" },
-  { id: "github", label: "GitHub", bg: "bg-[#24292f] text-white border border-white/15 hover:bg-[#2f363d]" },
-  { id: "discord", label: "Discord", bg: "bg-[#5865F2] text-white hover:bg-[#4752C4]" },
-  { id: "spotify", label: "Spotify", bg: "bg-[#1DB954] text-black hover:bg-[#1aa34a]" },
-];
+import { getActiveOAuthProviders } from "@/lib/auth/oauthProviders";
 
 function AuthContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { authMode, enabledOAuthProviders, refreshAuth, refreshLibrary } = useAuth();
-  const activeProviders = OAUTH_PROVIDERS.filter((p) => enabledOAuthProviders.includes(p.id));
+  const activeProviders = getActiveOAuthProviders(enabledOAuthProviders);
   const [mode, setMode] = useState<"login" | "register" | "magic">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -254,7 +246,7 @@ function AuthContent() {
                 <a
                   key={p.id}
                   href={`/api/auth/oauth/${p.id}`}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center transition ${p.bg}`}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center transition ${p.authButtonClass}`}
                 >
                   {p.label}
                 </a>

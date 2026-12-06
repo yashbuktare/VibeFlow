@@ -8,6 +8,7 @@ import type { GenreSlug, LanguageSlug } from "@/types/music";
 const TRACKED_OAUTH_PROVIDERS = [
   "google",
   "apple",
+  "x",
   "twitter",
   "github",
   "discord",
@@ -19,7 +20,7 @@ async function fetchEnabledOAuthProviders(): Promise<string[]> {
   try {
     const res = await fetch(`${env.supabaseUrl}/auth/v1/settings`, {
       headers: { apikey: env.supabaseAnonKey },
-      next: { revalidate: 60 },
+      next: { revalidate: 15 },
     });
     if (!res.ok) return [];
     const data = (await res.json()) as { external?: Record<string, boolean> };

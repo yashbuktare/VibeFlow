@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
+import { getActiveOAuthProviders } from "@/lib/auth/oauthProviders";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 
 function parseLrcLines(synced: string | null): Array<{ time: number; text: string }> {
@@ -84,14 +85,7 @@ export function PersistentPlayer() {
   } = usePlayer();
 
   const { isSongFavorited, toggleFavoriteSong, enabledOAuthProviders } = useAuth();
-  const activeSocials = [
-    { id: "google", label: "Google" },
-    { id: "apple", label: "Apple" },
-    { id: "twitter", label: "X / Twitter" },
-    { id: "github", label: "GitHub" },
-    { id: "discord", label: "Discord" },
-    { id: "spotify", label: "Spotify" },
-  ].filter((p) => enabledOAuthProviders.includes(p.id));
+  const activeSocials = getActiveOAuthProviders(enabledOAuthProviders);
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);

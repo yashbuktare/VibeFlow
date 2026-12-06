@@ -94,7 +94,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-xs font-semibold text-purple-200"
             >
               <Sparkles className="w-3.5 h-3.5 text-pink-400" />
-              No-Aux Virtual DJ & 1990–2026 Music Discovery
+              No-Aux Virtual DJ & All-Era Cinema Music (1930s–2026)
             </motion.div>
 
             <motion.h1
@@ -110,9 +110,9 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             </motion.h1>
 
             <p className="text-base sm:text-lg text-zinc-300 max-w-2xl leading-relaxed">
-              Stream & discover real music from the 1990s to 2026 across Bollywood, Punjabi,
-              English, Tamil, Telugu & Global catalogs. Launch a live Party Room, share a QR code,
-              and let friends vote on the queue in real time.
+              Stream & discover music from every era of cinema — from 1930s–1980s golden legends to
+              90s nostalgia and 2020–2026 hits across Bollywood, Punjabi, English, Tamil, Telugu &
+              Global catalogs. Launch a live Party Room, share a QR code, and vote in real time.
             </p>
 
             {/* Instant Party Prompt Launcher */}
@@ -145,7 +145,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 href="/discover"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition"
               >
-                Explore 1990–2026 Catalog
+                Explore 1930s–2026 Catalog
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
@@ -224,9 +224,9 @@ export function HomeClient({ initialSections }: HomeClientProps) {
         <section className="space-y-5">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <h2 className="text-2xl font-bold text-white">Time Machine: 1990 to 2026</h2>
+              <h2 className="text-2xl font-bold text-white">Cinema Time Machine: 1930s to 2026</h2>
               <p className="text-sm text-zinc-400 mt-1">
-                Jump straight into any musical era across India and the globe
+                Explore every generation of film soundtracks & music from the dawn of cinema to 2026
               </p>
             </div>
             <Link href="/discover" className="text-sm text-purple-400 hover:text-purple-300">

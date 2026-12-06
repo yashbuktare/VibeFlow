@@ -240,7 +240,7 @@ function PartyHubContent() {
                 onChange={(e) => setDecade(e.target.value)}
                 className="w-full rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-3 text-sm text-white focus:border-purple-500 focus:outline-none"
               >
-                <option value="">1990 – 2026 (All Eras)</option>
+                <option value="">1930 – 2026 (All Cinema Eras)</option>
                 {DECADES.map((d) => (
                   <option key={d.slug} value={d.slug}>
                     {d.label} ({d.shortLabel})

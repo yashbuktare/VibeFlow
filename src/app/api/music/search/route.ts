@@ -6,7 +6,19 @@ import type { DecadeSlug, GenreSlug, LanguageSlug } from "@/types/music";
 
 const querySchema = z.object({
   q: z.string().max(120).optional(),
-  decade: z.enum(["1990-1999", "2000-2009", "2010-2019", "2020-2026", ""]).optional(),
+  decade: z
+    .enum([
+      "1930-1959",
+      "1960-1969",
+      "1970-1979",
+      "1980-1989",
+      "1990-1999",
+      "2000-2009",
+      "2010-2019",
+      "2020-2026",
+      "",
+    ])
+    .optional(),
   language: z
     .enum([
       "hindi",

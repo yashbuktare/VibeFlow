@@ -57,7 +57,7 @@ export function Navbar() {
               VibeFlow
             </span>
             <span className="hidden xl:inline-block ml-2 text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/30">
-              1990–2026
+              1930–2026
             </span>
           </div>
         </Link>

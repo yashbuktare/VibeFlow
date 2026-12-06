@@ -94,7 +94,7 @@ function SearchContent() {
           Search Songs, Artists, Albums & Eras
         </h1>
         <p className="text-zinc-400 text-sm">
-          Powered by live multi-provider music metadata (1990–2026) with instant playback
+          Powered by live multi-provider music metadata across every cinema era (1930s–2026) with instant playback
         </p>
       </div>
 
@@ -161,7 +161,7 @@ function SearchContent() {
             onChange={(e) => setDecade(e.target.value)}
             className="rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-2.5 text-xs text-white"
           >
-            <option value="">Any Decade (1990–2026)</option>
+            <option value="">Any Decade (1930–2026)</option>
             {DECADES.map((d) => (
               <option key={d.slug} value={d.slug}>
                 {d.label}
@@ -197,11 +197,11 @@ function SearchContent() {
 
           <input
             type="number"
-            min={1990}
+            min={1930}
             max={2026}
             value={year}
             onChange={(e) => setYear(e.target.value)}
-            placeholder="Release Year (e.g. 2007)"
+            placeholder="Release Year (1930–2026)"
             className="rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-2.5 text-xs text-white placeholder:text-zinc-500"
           />
         </div>

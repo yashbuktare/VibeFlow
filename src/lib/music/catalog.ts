@@ -69,22 +69,31 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
 
   let combined = dedupeTracks([...itunesPrimary, ...spotifyTracks]);
 
-  // If filtering by decade without exact year, enrich with decade seeds and filter by year range
+  // If filtering by decade without exact year, enrich with decade seeds and prioritize original-era releases
   if (filters.decade) {
     const dec = DECADES.find((d) => d.slug === filters.decade);
     if (dec) {
       const strict = combined.filter(
         (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
       );
-      if (strict.length >= 6) {
+      if (strict.length >= 8) {
         combined = strict;
       } else {
-        const extra = await searchItunesTracks(dec.searchSeeds[1] || dec.searchSeeds[0], {
-          country,
-          limit: 30,
-        });
-        const merged = dedupeTracks([...strict, ...extra.filter((t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear)]);
-        combined = merged.length > 0 ? merged : combined;
+        const extraBatches = await Promise.all(
+          dec.searchSeeds.slice(0, 2).map((seed) =>
+            searchItunesTracks(
+              filters.query?.trim() ? `${filters.query.trim()} ${seed}` : seed,
+              { country, limit: 20, languageHint: filters.language || undefined }
+            )
+          )
+        );
+        const extra = extraBatches.flat();
+        const extraStrict = extra.filter(
+          (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
+        );
+        // Many 1930s-1980s cinema tracks are issued on digital remaster compilations with newer album releaseDate
+        const merged = dedupeTracks([...strict, ...extraStrict, ...combined, ...extra]);
+        combined = merged;
       }
     }
   }
@@ -180,6 +189,15 @@ export async function getHomeCollections(): Promise<HomeSection[]> {
       badge: "1990–1999",
       href: "/discover?decade=1990-1999",
       queries: ["kumar sanu alka yagnik", "udit narayan 90s", "ar rahman dil se rangeela"],
+      country: "IN",
+    },
+    {
+      id: "golden-cinema",
+      title: "Golden Cinema Classics (1930s–1980s)",
+      subtitle: "Kishore Kumar, Mohammed Rafi, Lata Mangeshkar, R.D. Burman, Mukesh & classic global cinema",
+      badge: "1930s–1989",
+      href: "/discover?decade=1970-1979",
+      queries: ["kishore kumar rd burman", "mohammed rafi lata mangeshkar", "mukesh kl saigal bappi lahiri"],
       country: "IN",
     },
     {

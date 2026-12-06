@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VibeFlow — No-Aux Music Streaming & Live Party Platform (1990–2026)",
+  title: "VibeFlow — No-Aux Music Streaming & Live Party Platform (1930–2026)",
   description:
-    "Discover music from 1990 to 2026 across Bollywood, Punjabi, English, South Indian & International catalogs, and host live collaborative Party Mode sessions.",
+    "Discover music from every era of cinema (1930s to 2026) across Bollywood, Punjabi, English, South Indian & International catalogs, and host live collaborative Party Mode sessions.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",

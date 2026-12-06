@@ -87,7 +87,7 @@ function DiscoverContent() {
         <div>
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-purple-400 mb-2">
             <Compass className="w-4 h-4" />
-            1990–2026 Catalog Explorer
+            1930s–2026 Cinema & Music Explorer
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-white">
             Discover by Era, Language & Genre
@@ -138,7 +138,7 @@ function DiscoverContent() {
                   : "bg-white/5 text-zinc-300 hover:bg-white/10"
               }`}
             >
-              All Eras (1990–2026)
+              All Eras (1930–2026)
             </button>
             {DECADES.map((d) => (
               <button

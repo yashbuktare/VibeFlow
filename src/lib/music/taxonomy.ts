@@ -41,12 +41,52 @@ export interface PartyMoodMeta {
 
 export const DECADES: DecadeMeta[] = [
   {
+    slug: "1930-1959",
+    label: "1930 – 1959",
+    shortLabel: "Golden Cinema Dawn",
+    startYear: 1930,
+    endYear: 1959,
+    tagline: "K.L. Saigal, Naushad, S.D. Burman, Mukesh, early Lata & Rafi, jazz & rock 'n' roll",
+    gradient: "from-stone-600/80 via-amber-800/70 to-zinc-900/90",
+    searchSeeds: ["kl saigal naushad", "mukesh lata mangeshkar 1950s", "sd burman classic hits", "frank sinatra elvis presley 1950s"],
+  },
+  {
+    slug: "1960-1969",
+    label: "1960 – 1969",
+    shortLabel: "60s Classic Cinema",
+    startYear: 1960,
+    endYear: 1969,
+    tagline: "Mohammed Rafi, Asha Bhosle, Shammi Kapoor era, R.D. Burman & The Beatles",
+    gradient: "from-amber-700/80 via-yellow-700/70 to-stone-900/90",
+    searchSeeds: ["mohammed rafi 1960s hits", "asha bhosle op nayyar", "shammi kapoor classic songs", "the beatles 1960s"],
+  },
+  {
+    slug: "1970-1979",
+    label: "1970 – 1979",
+    shortLabel: "70s Legends & Disco",
+    startYear: 1970,
+    endYear: 1979,
+    tagline: "Kishore Kumar, R.D. Burman, Ilaiyaraaja, Laxmikant-Pyarelal, ABBA & Queen",
+    gradient: "from-orange-600/80 via-red-700/70 to-zinc-900/90",
+    searchSeeds: ["kishore kumar rd burman 70s", "lata mangeshkar 70s", "ilaiyaraaja 70s hits", "queen abba bee gees 70s"],
+  },
+  {
+    slug: "1980-1989",
+    label: "1980 – 1989",
+    shortLabel: "80s Retro & Synth",
+    startYear: 1980,
+    endYear: 1989,
+    tagline: "Bappi Lahiri disco, S.P. Balasubrahmanyam, Jagjit Singh, Ilaiyaraaja & 80s pop",
+    gradient: "from-pink-700/80 via-rose-700/70 to-purple-950/90",
+    searchSeeds: ["bappi lahiri 80s disco", "sp balasubrahmanyam ilaiyaraaja 80s", "jagjit singh ghazals", "michael jackson madonna 80s"],
+  },
+  {
     slug: "1990-1999",
     label: "1990 – 1999",
     shortLabel: "90s Nostalgia",
     startYear: 1990,
     endYear: 1999,
-    tagline: "Golden Bollywood cassettes, Indipop, grunge & 90s R&B",
+    tagline: "Golden Bollywood cassettes, A.R. Rahman, Indipop, grunge & 90s R&B",
     gradient: "from-rose-600/80 via-fuchsia-700/70 to-indigo-900/90",
     searchSeeds: ["90s bollywood hits", "kumar sanu alka yagnik 90s", "ar rahman 90s", "90s pop rock hits"],
   },
@@ -76,7 +116,7 @@ export const DECADES: DecadeMeta[] = [
     shortLabel: "2020–2026 Hits",
     startYear: 2020,
     endYear: 2026,
-    tagline: "Viral Punjabi wave, Afro-pop, Desi Hip-Hop & fresh releases",
+    tagline: "Viral Punjabi wave, Afro-pop, Desi Hip-Hop & fresh cinema releases",
     gradient: "from-violet-600/80 via-purple-600/70 to-fuchsia-900/90",
     searchSeeds: ["diljit dosanjh karan aujla", "anirudh ravichander hits", "new bollywood 2025", "the weeknd dua lipa 2024"],
   },
@@ -279,6 +319,10 @@ export const PARTY_MOODS: PartyMoodMeta[] = [
 ];
 
 export function getDecadeFromYear(year: number): DecadeSlug {
+  if (year < 1960) return "1930-1959";
+  if (year < 1970) return "1960-1969";
+  if (year < 1980) return "1970-1979";
+  if (year < 1990) return "1980-1989";
   if (year < 2000) return "1990-1999";
   if (year < 2010) return "2000-2009";
   if (year < 2020) return "2010-2019";

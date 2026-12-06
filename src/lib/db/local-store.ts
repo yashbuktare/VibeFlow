@@ -23,6 +23,7 @@ export interface LocalStoreData {
   history: ListeningHistoryEntry[];
   parties: PartySession[];
   cachedTracks: Record<string, Track>;
+  youtubeVideoCache: Record<string, string[]>;
   apiUsageLogs: ApiUsageLog[];
   playbackErrors: PlaybackErrorLog[];
   platformSettings: {
@@ -71,6 +72,7 @@ function createInitialData(): LocalStoreData {
     history: [],
     parties: [],
     cachedTracks: {},
+    youtubeVideoCache: {},
     apiUsageLogs: [],
     playbackErrors: [],
     platformSettings: {

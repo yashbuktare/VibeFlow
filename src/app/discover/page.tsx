@@ -28,13 +28,14 @@ function DiscoverContent() {
     searchParams.get("fullOnly") === "1"
   );
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [smartSaved, setSmartSaved] = useState<string | null>(null);
 
   const loadTracks = useCallback(
-    async (d: string, l: string, g: string, fOnly: boolean, offset = 0, append = false) => {
+    async (d: string, l: string, g: string, fOnly: boolean, pageNum = 0, append = false) => {
       if (append) setLoadingMore(true);
       else setLoading(true);
       try {
@@ -44,16 +45,25 @@ function DiscoverContent() {
         if (g) sp.set("genre", g);
         if (fOnly) sp.set("fullOnly", "1");
         sp.set("limit", "24");
-        sp.set("offset", String(offset));
+        sp.set("offset", String(pageNum * 24));
         const res = await fetch(`/api/music/search?${sp.toString()}`);
         const data = await res.json();
         const incoming = (data.tracks || []) as Track[];
-        setHasMore(incoming.length >= 12);
-        setTracks((prev) => {
-          if (!append) return incoming;
-          const seen = new Set(prev.map((t) => t.id));
-          return [...prev, ...incoming.filter((t) => !seen.has(t.id))];
-        });
+
+        if (!append) {
+          setTracks(incoming);
+          setPage(0);
+          setHasMore(incoming.length > 0);
+        } else {
+          setTracks((prev) => {
+            const seen = new Set(prev.map((t) => t.id));
+            const uniqueNew = incoming.filter((t) => !seen.has(t.id));
+            if (uniqueNew.length === 0) setHasMore(false);
+            else setHasMore(true);
+            return [...prev, ...uniqueNew];
+          });
+          setPage(pageNum);
+        }
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -304,7 +314,7 @@ function DiscoverContent() {
                 type="button"
                 disabled={loadingMore}
                 onClick={() =>
-                  void loadTracks(decade, language, genre, fullOnly, tracks.length, true)
+                  void loadTracks(decade, language, genre, fullOnly, page + 1, true)
                 }
                 className="px-7 py-3 rounded-full bg-white/10 hover:bg-purple-600/35 border border-white/15 text-sm font-semibold text-white transition disabled:opacity-60"
               >

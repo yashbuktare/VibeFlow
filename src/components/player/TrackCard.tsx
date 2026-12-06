@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ExternalLink, Heart, ListPlus, Pause, Play, Plus } from "lucide-react";
+import { ExternalLink, Heart, ListPlus, Pause, Play, Plus, Radio } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import type { Track } from "@/types/music";
@@ -26,6 +26,34 @@ export function TrackCard({
   const { isSongFavorited, toggleFavoriteSong, playlists, refreshLibrary } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
+  const [activePartyCode, setActivePartyCode] = useState<string | null>(null);
+  const [sentToParty, setSentToParty] = useState(false);
+
+  useEffect(() => {
+    try {
+      const code = localStorage.getItem("vibeflow_active_party");
+      if (code) setActivePartyCode(code);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSendToParty = async () => {
+    if (!activePartyCode) return;
+    const res = await fetch(`/api/party/${activePartyCode}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "add_song",
+        track,
+        displayName: localStorage.getItem("vibeflow_guest_name") || "Friend",
+      }),
+    });
+    if (res.ok) {
+      setSentToParty(true);
+      setTimeout(() => setSentToParty(false), 1600);
+    }
+  };
 
   const isCurrent = currentTrack?.id === track.id;
   const favorited = isSongFavorited(track.id);
@@ -204,6 +232,17 @@ export function TrackCard({
           >
             <ListPlus className="w-3.5 h-3.5" />
           </button>
+          {activePartyCode && (
+            <button
+              onClick={() => void handleSendToParty()}
+              className={`p-1.5 rounded-lg transition ${
+                sentToParty ? "text-emerald-400" : "text-zinc-400 hover:text-pink-300"
+              }`}
+              title={`Send to Party ${activePartyCode}`}
+            >
+              <Radio className="w-3.5 h-3.5" />
+            </button>
+          )}
           {playlists.length > 0 && (
             <button
               onClick={() => setMenuOpen((o) => !o)}

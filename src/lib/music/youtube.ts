@@ -28,6 +28,19 @@ export async function resolveYouTubeVideoId(
     };
   }
 
+  // Check persistent DB/store cache before calling YouTube Data API v3 (saves quota!)
+  const persisted = await db.getCachedYouTubeIds(cacheKey);
+  if (persisted && persisted.length > 0) {
+    youtubeCache.set(cacheKey, persisted);
+    const first = persisted[0];
+    return {
+      videoId: first,
+      candidateIds: persisted,
+      configured: true,
+      embedUrl: `https://www.youtube.com/embed/${first}`,
+    };
+  }
+
   const cleanTitle = title.replace(/\(From\s+"[^"]+"\)/gi, "").trim();
   const cleanArtist = artist.split(",")[0].split("&")[0].trim();
 
@@ -61,6 +74,7 @@ export async function resolveYouTubeVideoId(
     const videoId = candidateIds[0] || null;
     if (candidateIds.length > 0) {
       youtubeCache.set(cacheKey, candidateIds);
+      void db.saveCachedYouTubeIds(cacheKey, candidateIds);
     }
     return {
       videoId,

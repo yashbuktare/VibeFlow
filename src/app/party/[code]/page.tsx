@@ -48,6 +48,12 @@ export default function PartyRoomPage() {
   });
   const [copied, setCopied] = useState(false);
   const [moodUpdating, setMoodUpdating] = useState(false);
+  const [followDj, setFollowDj] = useState(false);
+
+  // Remember active party room so TrackCards can send songs directly here
+  useEffect(() => {
+    if (code) localStorage.setItem("vibeflow_active_party", code);
+  }, [code]);
 
   // Initialize persistent guest voter token
   useEffect(() => {
@@ -159,7 +165,7 @@ export default function PartyRoomPage() {
     }
   };
 
-  const handleSyncToSpeaker = () => {
+  const handleSyncToSpeaker = useCallback(() => {
     if (!party?.currentTrack) return;
     if (currentTrack?.id === party.currentTrack.id) {
       togglePlay();
@@ -168,17 +174,36 @@ export default function PartyRoomPage() {
         party.currentTrack,
         ...party.queue.map((q) => q.track),
       ];
-      playTrack(party.currentTrack, fullQueue, `party:${party.code}`);
+      const startSec =
+        party.playbackMode === "hook_drop" ? party.currentTrack.hookStartSec : 0;
+      playTrack(party.currentTrack, fullQueue, `party:${party.code}`, startSec);
     }
-  };
+  }, [currentTrack?.id, party, playTrack, togglePlay]);
+
+  // Auto-follow DJ whenever room track changes and followDj is active
+  useEffect(() => {
+    if (!followDj || !party?.currentTrack) return;
+    if (currentTrack?.id !== party.currentTrack.id) {
+      const fullQueue = [
+        party.currentTrack,
+        ...party.queue.map((q) => q.track),
+      ];
+      const startSec =
+        party.playbackMode === "hook_drop" ? party.currentTrack.hookStartSec : 0;
+      playTrack(party.currentTrack, fullQueue, `party:${party.code}`, startSec);
+    }
+  }, [followDj, party?.currentTrack, party?.queue, party?.playbackMode, party?.code, currentTrack?.id, playTrack]);
 
   const handleNextTrack = async () => {
     const updated = await sendPartyAction({ action: "next" });
     if (updated?.currentTrack) {
+      const startSec =
+        updated.playbackMode === "hook_drop" ? updated.currentTrack.hookStartSec : 0;
       playTrack(
         updated.currentTrack,
         [updated.currentTrack, ...updated.queue.map((q) => q.track)],
-        `party:${updated.code}`
+        `party:${updated.code}`,
+        startSec
       );
     }
   };
@@ -292,11 +317,21 @@ export default function PartyRoomPage() {
         <div className="lg:col-span-5 space-y-6">
           {/* Now Playing Deck */}
           <div className="glass-panel rounded-3xl p-6 space-y-5 neon-glow">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-widest text-purple-300">
                 Room Deck — Now Playing
               </span>
-              <span className="text-xs text-zinc-400">{party.participants.length} listeners</span>
+              <button
+                type="button"
+                onClick={() => setFollowDj((f) => !f)}
+                className={`text-[11px] px-2.5 py-1 rounded-full border font-medium transition ${
+                  followDj
+                    ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-200"
+                    : "bg-white/5 border-white/10 text-zinc-400 hover:text-white"
+                }`}
+              >
+                {followDj ? "● Auto-Follow DJ ON" : "Auto-Follow DJ"}
+              </button>
             </div>
 
             {party.currentTrack ? (

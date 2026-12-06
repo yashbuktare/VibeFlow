@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -26,6 +26,20 @@ import {
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
+
+function parseLrcLines(synced: string | null): Array<{ time: number; text: string }> {
+  if (!synced) return [];
+  const lines: Array<{ time: number; text: string }> = [];
+  for (const raw of synced.split("\n")) {
+    const m = raw.match(/\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)/);
+    if (!m) continue;
+    const min = parseInt(m[1], 10);
+    const sec = parseFloat(m[2]);
+    const text = m[3].trim();
+    if (text) lines.push({ time: min * 60 + sec, text });
+  }
+  return lines;
+}
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return "0:00";
@@ -70,16 +84,33 @@ export function PersistentPlayer() {
   const { isSongFavorited, toggleFavoriteSong } = useAuth();
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const [lyrics, setLyrics] = useState<{
     loading: boolean;
     plain: string | null;
+    synced: string | null;
     source?: string;
-  }>({ loading: false, plain: null });
+  }>({ loading: false, plain: null, synced: null });
+
+  const syncedLines = useMemo(() => parseLrcLines(lyrics.synced), [lyrics.synced]);
+  const activeLyricIndex = useMemo(() => {
+    if (!syncedLines.length) return -1;
+    let idx = -1;
+    for (let i = 0; i < syncedLines.length; i++) {
+      if (syncedLines[i].time <= currentTime + 0.3) idx = i;
+      else break;
+    }
+    return idx;
+  }, [syncedLines, currentTime]);
+
+  useEffect(() => {
+    activeLyricRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [activeLyricIndex]);
 
   useEffect(() => {
     if (!currentTrack || !isExpanded || activeTab !== "lyrics") return;
     let cancelled = false;
-    setLyrics({ loading: true, plain: null });
+    setLyrics({ loading: true, plain: null, synced: null });
     fetch(
       `/api/music/lyrics?title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artistName)}&album=${encodeURIComponent(currentTrack.albumTitle)}`
     )
@@ -89,12 +120,13 @@ export function PersistentPlayer() {
           setLyrics({
             loading: false,
             plain: data.plainLyrics || null,
+            synced: data.syncedLyrics || null,
             source: data.source,
           });
         }
       })
       .catch(() => {
-        if (!cancelled) setLyrics({ loading: false, plain: null });
+        if (!cancelled) setLyrics({ loading: false, plain: null, synced: null });
       });
     return () => {
       cancelled = true;
@@ -410,6 +442,32 @@ export function PersistentPlayer() {
                         <p className="text-sm text-zinc-400 animate-pulse">
                           Fetching licensed lyrics...
                         </p>
+                      ) : syncedLines.length > 0 ? (
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-purple-300 mb-3">
+                            Synced Karaoke Mode — click any line to jump
+                          </p>
+                          {syncedLines.map((line, i) => {
+                            const active = i === activeLyricIndex;
+                            return (
+                              <button
+                                key={`${line.time}-${i}`}
+                                ref={active ? activeLyricRef : null}
+                                type="button"
+                                onClick={() => seekTo(line.time)}
+                                className={`block w-full text-left px-2.5 py-1 rounded-lg transition text-sm sm:text-base ${
+                                  active
+                                    ? "text-white font-bold bg-purple-600/25 scale-[1.01]"
+                                    : i < activeLyricIndex
+                                    ? "text-zinc-500 hover:text-zinc-300"
+                                    : "text-zinc-300 hover:text-white"
+                                }`}
+                              >
+                                {line.text}
+                              </button>
+                            );
+                          })}
+                        </div>
                       ) : lyrics.plain ? (
                         <pre className="whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed text-zinc-200">
                           {lyrics.plain}

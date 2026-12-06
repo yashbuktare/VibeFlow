@@ -20,6 +20,7 @@ function SearchContent() {
   const [year, setYear] = useState(searchParams.get("year") || "");
   const [fullOnly, setFullOnly] = useState(searchParams.get("fullOnly") === "1");
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [page, setPage] = useState(0);
   const [suggestions, setSuggestions] = useState<Track[]>([]);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -33,7 +34,7 @@ function SearchContent() {
     gVal: string,
     yVal: string,
     fOnly = fullOnly,
-    offset = 0,
+    pageNum = 0,
     append = false
   ) => {
     if (append) setLoadingMore(true);
@@ -47,17 +48,26 @@ function SearchContent() {
       if (yVal) sp.set("year", yVal);
       if (fOnly) sp.set("fullOnly", "1");
       sp.set("limit", "30");
-      sp.set("offset", String(offset));
+      sp.set("offset", String(pageNum * 30));
 
       const res = await fetch(`/api/music/search?${sp.toString()}`);
       const data = await res.json();
       const incoming = (data.tracks || []) as Track[];
-      setHasMore(incoming.length >= 12);
-      setTracks((prev) => {
-        if (!append) return incoming;
-        const seen = new Set(prev.map((t) => t.id));
-        return [...prev, ...incoming.filter((t) => !seen.has(t.id))];
-      });
+
+      if (!append) {
+        setTracks(incoming);
+        setPage(0);
+        setHasMore(incoming.length > 0);
+      } else {
+        setTracks((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          const uniqueNew = incoming.filter((t) => !seen.has(t.id));
+          if (uniqueNew.length === 0) setHasMore(false);
+          else setHasMore(true);
+          return [...prev, ...uniqueNew];
+        });
+        setPage(pageNum);
+      }
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -307,7 +317,7 @@ function SearchContent() {
                   type="button"
                   disabled={loadingMore}
                   onClick={() =>
-                    void runSearch(query, decade, language, genre, year, fullOnly, tracks.length, true)
+                    void runSearch(query, decade, language, genre, year, fullOnly, page + 1, true)
                   }
                   className="px-7 py-3 rounded-full bg-white/10 hover:bg-purple-600/35 border border-white/15 text-sm font-semibold text-white transition disabled:opacity-60"
                 >

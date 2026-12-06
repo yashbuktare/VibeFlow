@@ -132,6 +132,50 @@ export const db = {
     return store.cachedTracks[id] || null;
   },
 
+  async getCachedYouTubeIds(cacheKey: string): Promise<string[] | null> {
+    const store = readLocalStore();
+    const hit = store.youtubeVideoCache?.[cacheKey];
+    if (hit && hit.length > 0) return hit;
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      const [titlePart] = cacheKey.split("::");
+      if (titlePart) {
+        const { data } = await admin
+          .from("songs")
+          .select("youtube_video_id")
+          .ilike("title", titlePart)
+          .not("youtube_video_id", "is", null)
+          .limit(1)
+          .maybeSingle();
+        if (data?.youtube_video_id) {
+          return [data.youtube_video_id];
+        }
+      }
+    }
+    return null;
+  },
+
+  async saveCachedYouTubeIds(cacheKey: string, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const store = readLocalStore();
+    if (!store.youtubeVideoCache) store.youtubeVideoCache = {};
+    store.youtubeVideoCache[cacheKey] = ids;
+    writeLocalStore(store);
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      const [titlePart] = cacheKey.split("::");
+      if (titlePart) {
+        await admin
+          .from("songs")
+          .update({ youtube_video_id: ids[0] })
+          .ilike("title", titlePart)
+          .is("youtube_video_id", null);
+      }
+    }
+  },
+
   // ---------------- PLAYLISTS ----------------
   async listPlaylists(userId?: string): Promise<UserPlaylist[]> {
     const admin = createSupabaseAdminClient();

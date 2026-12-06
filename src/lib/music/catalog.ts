@@ -36,9 +36,26 @@ export interface SearchFilters {
   fullOnly?: boolean;
 }
 
+const PAGE_MODIFIERS = [
+  "",
+  "2024",
+  "romantic",
+  "party",
+  "2018",
+  "2010",
+  "2005",
+  "1995",
+  "remix",
+  "unplugged",
+  "classic",
+  "live",
+];
+
 export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   const limit = Math.min(filters.limit || 24, 50);
   const offset = Math.max(0, filters.offset || 0);
+  const pageIdx = Math.floor(offset / limit);
+  const modifier = PAGE_MODIFIERS[pageIdx % PAGE_MODIFIERS.length];
   const terms: string[] = [];
   const langMeta = filters.language
     ? LANGUAGES.find((l) => l.slug === filters.language)
@@ -46,7 +63,12 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
 
   if (filters.query?.trim()) terms.push(filters.query.trim());
   if (langMeta) {
-    terms.push(filters.query?.trim() ? langMeta.name : langMeta.searchSeeds[0]);
+    const seedIdx = pageIdx % langMeta.searchSeeds.length;
+    terms.push(
+      filters.query?.trim()
+        ? langMeta.name
+        : langMeta.searchSeeds[seedIdx] || langMeta.name
+    );
   }
   if (filters.genre) {
     const g = GENRES.find((item) => item.slug === filters.genre);
@@ -57,37 +79,47 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   } else if (filters.decade) {
     const d = DECADES.find((item) => item.slug === filters.decade);
     if (d && !filters.query?.trim() && !langMeta) {
-      terms.push(d.searchSeeds[0]);
+      terms.push(d.searchSeeds[pageIdx % d.searchSeeds.length]);
     }
+  }
+  if (modifier && !filters.year) {
+    terms.push(modifier);
   }
 
   const searchTerm = terms.join(" ").trim() || "top bollywood pop hits 2025";
   const country = langMeta ? langMeta.countryCode.toUpperCase() : "IN";
+  const itunesOffset = pageIdx > 0 && langMeta ? 0 : offset;
 
   const [itunesPrimary, itunesSecondarySeed, itunesTertiarySeed, spotifyTracks, audiusTracks] = await Promise.all([
     filters.fullOnly
       ? Promise.resolve([])
       : searchItunesTracks(searchTerm, {
           country,
-          limit: Math.min(limit + 15, 50),
-          offset,
+          limit: Math.min(limit + 20, 50),
+          offset: itunesOffset,
           languageHint: filters.language || undefined,
         }),
     !filters.fullOnly && langMeta && langMeta.searchSeeds[1] && !filters.query?.trim()
-      ? searchItunesTracks(langMeta.searchSeeds[1], {
-          country,
-          limit: 15,
-          offset,
-          languageHint: filters.language || undefined,
-        })
+      ? searchItunesTracks(
+          `${langMeta.searchSeeds[(pageIdx + 1) % langMeta.searchSeeds.length]} ${modifier}`.trim(),
+          {
+            country,
+            limit: 20,
+            offset: pageIdx > 2 ? (pageIdx - 2) * 15 : 0,
+            languageHint: filters.language || undefined,
+          }
+        )
       : Promise.resolve([]),
     !filters.fullOnly && langMeta && langMeta.searchSeeds[2] && !filters.query?.trim()
-      ? searchItunesTracks(langMeta.searchSeeds[2], {
-          country,
-          limit: 15,
-          offset,
-          languageHint: filters.language || undefined,
-        })
+      ? searchItunesTracks(
+          `${langMeta.searchSeeds[(pageIdx + 2) % langMeta.searchSeeds.length]} ${modifier}`.trim(),
+          {
+            country,
+            limit: 20,
+            offset: pageIdx > 2 ? (pageIdx - 2) * 15 : 0,
+            languageHint: filters.language || undefined,
+          }
+        )
       : Promise.resolve([]),
     filters.fullOnly ? Promise.resolve([]) : searchSpotifyTracks(searchTerm, 12),
     filters.fullOnly || !filters.language || filters.language === "english" || filters.language === "hindi"

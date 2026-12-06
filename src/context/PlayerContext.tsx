@@ -69,7 +69,12 @@ interface PlayerContextValue {
   youtubeMode: boolean;
   youtubeAvailable: boolean;
   registerYtContainer: (el: HTMLDivElement | null) => void;
-  playTrack: (track: Track, newQueue?: Track[], sourceContext?: string) => void;
+  playTrack: (
+    track: Track,
+    newQueue?: Track[],
+    sourceContext?: string,
+    startAtSec?: number
+  ) => void;
   addToQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
@@ -115,6 +120,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const ytCandidatesRef = useRef<string[]>([]);
   const ytCandidateIdxRef = useRef<number>(0);
+  const pendingStartSecRef = useRef<number>(0);
   const nextTrackRef = useRef<() => void>(() => {});
   const currentTrackRef = useRef<Track | null>(null);
 
@@ -250,6 +256,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         try {
           ytPlayerRef.current.loadVideoById(videoId);
           ytPlayerRef.current.setVolume(isMuted ? 0 : Math.round(volume * 100));
+          if (pendingStartSecRef.current > 0) {
+            ytPlayerRef.current.seekTo(pendingStartSecRef.current, true);
+            pendingStartSecRef.current = 0;
+          }
           ytPlayerRef.current.playVideo();
           return;
         } catch {
@@ -277,6 +287,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         events: {
           onReady: (e) => {
             e.target.setVolume(isMuted ? 0 : Math.round(volume * 100));
+            if (pendingStartSecRef.current > 0) {
+              e.target.seekTo(pendingStartSecRef.current, true);
+              pendingStartSecRef.current = 0;
+            }
             e.target.playVideo();
             const d = e.target.getDuration();
             if (Number.isFinite(d) && d > 0) setDuration(d);
@@ -501,7 +515,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const playTrack = useCallback(
-    (track: Track, newQueue?: Track[], sourceContext = "discover") => {
+    (track: Track, newQueue?: Track[], sourceContext = "discover", startAtSec = 0) => {
       let targetQueue = queue;
       let targetIdx = queue.findIndex((t) => t.id === track.id);
 
@@ -517,6 +531,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         targetIdx = 0;
       }
 
+      pendingStartSecRef.current = startAtSec > 0 ? startAtSec : 0;
       setQueue(targetQueue);
       setCurrentIndex(targetIdx);
       void loadAndPlayTrack(track, true);
@@ -634,6 +649,69 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     () => setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off")),
     []
   );
+
+  // Media Session API for Lock Screen / Media Keys / Bluetooth Controls
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !currentTrack) {
+      return;
+    }
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artistName,
+        album: currentTrack.albumTitle,
+        artwork: currentTrack.artworkUrl
+          ? [{ src: currentTrack.artworkUrl, sizes: "512x512", type: "image/jpeg" }]
+          : [],
+      });
+      navigator.mediaSession.setActionHandler("play", () => togglePlay());
+      navigator.mediaSession.setActionHandler("pause", () => togglePlay());
+      navigator.mediaSession.setActionHandler("previoustrack", () => prevTrack());
+      navigator.mediaSession.setActionHandler("nexttrack", () => nextTrack());
+      navigator.mediaSession.setActionHandler("seekto", (d) => {
+        if (typeof d.seekTime === "number") seekTo(d.seekTime);
+      });
+    } catch {
+      // Ignore browser mediaSession restrictions
+    }
+  }, [currentTrack, nextTrack, prevTrack, seekTo, togglePlay]);
+
+  // Global keyboard shortcuts (Space, ArrowLeft/Right, N, P, M)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!currentTrack) return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === "ArrowRight") {
+        e.preventDefault();
+        seekTo(Math.min(duration || 30, currentTime + 5));
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        seekTo(Math.max(0, currentTime - 5));
+      } else if (e.key === "n" || e.key === "N") {
+        nextTrack();
+      } else if (e.key === "p" || e.key === "P") {
+        prevTrack();
+      } else if (e.key === "m" || e.key === "M") {
+        toggleMute();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentTime, currentTrack, duration, nextTrack, prevTrack, seekTo, toggleMute, togglePlay]);
 
   const toggleYouTubeMode = useCallback(async () => {
     if (!currentTrack) return;

@@ -82,17 +82,20 @@ export async function searchItunesTracks(
   options: {
     country?: string;
     limit?: number;
+    offset?: number;
     languageHint?: LanguageSlug;
   } = {}
 ): Promise<Track[]> {
   const country = options.country || "IN";
   const limit = Math.min(options.limit || 20, 50);
+  const offset = Math.max(0, options.offset || 0);
   const url = new URL("https://itunes.apple.com/search");
   url.searchParams.set("term", term);
   url.searchParams.set("media", "music");
   url.searchParams.set("entity", "song");
   url.searchParams.set("country", country);
   url.searchParams.set("limit", String(limit));
+  if (offset > 0) url.searchParams.set("offset", String(offset));
 
   const startedAt = Date.now();
   try {

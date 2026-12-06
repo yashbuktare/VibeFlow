@@ -129,10 +129,21 @@ export function TrackCard({
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-80 group-hover:opacity-100 transition" />
 
-        {/* Year/Decade badge */}
-        <span className="pointer-events-none absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/65 backdrop-blur-md text-zinc-200 border border-white/10">
-          {track.releaseYear}
-        </span>
+        {/* Year/Decade + Full-length badge */}
+        <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5">
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/65 backdrop-blur-md text-zinc-200 border border-white/10">
+            {track.releaseYear}
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider backdrop-blur-md border ${
+              track.isFullTrack
+                ? "bg-emerald-500/25 border-emerald-400/40 text-emerald-200"
+                : "bg-black/60 border-white/10 text-zinc-300"
+            }`}
+          >
+            {track.isFullTrack ? "Full" : "30s"}
+          </span>
+        </div>
 
         {/* Play Button */}
         <button

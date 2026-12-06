@@ -17,6 +17,30 @@ export type LanguageSlug =
   | "malayalam"
   | "kannada"
   | "bengali"
+  | "marathi"
+  | "gujarati"
+  | "bhojpuri"
+  | "haryanvi"
+  | "rajasthani"
+  | "odia"
+  | "assamese"
+  | "kashmiri"
+  | "konkani"
+  | "manipuri"
+  | "nepali"
+  | "urdu"
+  | "tulu"
+  | "maithili"
+  | "sanskrit"
+  | "spanish"
+  | "korean"
+  | "japanese"
+  | "arabic"
+  | "french"
+  | "portuguese"
+  | "turkish"
+  | "african"
+  | "german"
   | "international";
 
 export type GenreSlug =
@@ -65,6 +89,7 @@ export interface Track {
   spotifyUri?: string | null;
   externalUrl: string;
   durationMs: number;
+  isFullTrack?: boolean;
   releaseDate: string;
   releaseYear: number;
   decade: DecadeSlug;

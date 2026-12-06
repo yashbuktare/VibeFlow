@@ -24,35 +24,54 @@ function DiscoverContent() {
   const [genre, setGenre] = useState<GenreSlug | "">(
     (searchParams.get("genre") as GenreSlug) || ""
   );
+  const [fullOnly, setFullOnly] = useState<boolean>(
+    searchParams.get("fullOnly") === "1"
+  );
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [smartSaved, setSmartSaved] = useState<string | null>(null);
 
-  const loadTracks = useCallback(async (d: string, l: string, g: string) => {
-    setLoading(true);
-    try {
-      const sp = new URLSearchParams();
-      if (d) sp.set("decade", d);
-      if (l) sp.set("language", l);
-      if (g) sp.set("genre", g);
-      sp.set("limit", "24");
-      const res = await fetch(`/api/music/search?${sp.toString()}`);
-      const data = await res.json();
-      setTracks(data.tracks || []);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadTracks = useCallback(
+    async (d: string, l: string, g: string, fOnly: boolean, offset = 0, append = false) => {
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      try {
+        const sp = new URLSearchParams();
+        if (d) sp.set("decade", d);
+        if (l) sp.set("language", l);
+        if (g) sp.set("genre", g);
+        if (fOnly) sp.set("fullOnly", "1");
+        sp.set("limit", "24");
+        sp.set("offset", String(offset));
+        const res = await fetch(`/api/music/search?${sp.toString()}`);
+        const data = await res.json();
+        const incoming = (data.tracks || []) as Track[];
+        setHasMore(incoming.length >= 12);
+        setTracks((prev) => {
+          if (!append) return incoming;
+          const seen = new Set(prev.map((t) => t.id));
+          return [...prev, ...incoming.filter((t) => !seen.has(t.id))];
+        });
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    void loadTracks(decade, language, genre);
-  }, [decade, language, genre, loadTracks]);
+    void loadTracks(decade, language, genre, fullOnly, 0, false);
+  }, [decade, language, genre, fullOnly, loadTracks]);
 
-  const syncUrl = (d: string, l: string, g: string) => {
+  const syncUrl = (d: string, l: string, g: string, fOnly = fullOnly) => {
     const sp = new URLSearchParams();
     if (d) sp.set("decade", d);
     if (l) sp.set("language", l);
     if (g) sp.set("genre", g);
+    if (fOnly) sp.set("fullOnly", "1");
     router.replace(`/discover${sp.toString() ? `?${sp.toString()}` : ""}`, {
       scroll: false,
     });
@@ -195,9 +214,26 @@ function DiscoverContent() {
           </div>
         </div>
 
-        {/* Genres */}
+        {/* Genres & Full-Length Filter */}
         <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Genre & Mood</p>
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Genre & Mood</p>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !fullOnly;
+                setFullOnly(next);
+                syncUrl(decade, language, genre, next);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                fullOnly
+                  ? "bg-emerald-500/25 border-emerald-400 text-emerald-200"
+                  : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
+              }`}
+            >
+              {fullOnly ? "✓ Full-Length Open Streams Only" : "Show Full-Length Open Streams Only"}
+            </button>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => {
@@ -250,15 +286,32 @@ function DiscoverContent() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {tracks.map((track) => (
-            <TrackCard
-              key={track.id}
-              track={track}
-              queueContext={tracks}
-              sourceContext="discover"
-            />
-          ))}
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {tracks.map((track) => (
+              <TrackCard
+                key={track.id}
+                track={track}
+                queueContext={tracks}
+                sourceContext="discover"
+              />
+            ))}
+          </div>
+
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() =>
+                  void loadTracks(decade, language, genre, fullOnly, tracks.length, true)
+                }
+                className="px-7 py-3 rounded-full bg-white/10 hover:bg-purple-600/35 border border-white/15 text-sm font-semibold text-white transition disabled:opacity-60"
+              >
+                {loadingMore ? "Loading More Songs..." : "Load More Songs"}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

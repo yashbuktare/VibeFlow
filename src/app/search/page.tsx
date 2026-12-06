@@ -18,13 +18,26 @@ function SearchContent() {
   const [language, setLanguage] = useState(searchParams.get("language") || "");
   const [genre, setGenre] = useState(searchParams.get("genre") || "");
   const [year, setYear] = useState(searchParams.get("year") || "");
+  const [fullOnly, setFullOnly] = useState(searchParams.get("fullOnly") === "1");
   const [tracks, setTracks] = useState<Track[]>([]);
   const [suggestions, setSuggestions] = useState<Track[]>([]);
   const [showAutocomplete, setShowAutocomplete] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
 
-  const runSearch = async (qVal: string, dVal: string, lVal: string, gVal: string, yVal: string) => {
-    setLoading(true);
+  const runSearch = async (
+    qVal: string,
+    dVal: string,
+    lVal: string,
+    gVal: string,
+    yVal: string,
+    fOnly = fullOnly,
+    offset = 0,
+    append = false
+  ) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     try {
       const sp = new URLSearchParams();
       if (qVal.trim()) sp.set("q", qVal.trim());
@@ -32,13 +45,22 @@ function SearchContent() {
       if (lVal) sp.set("language", lVal);
       if (gVal) sp.set("genre", gVal);
       if (yVal) sp.set("year", yVal);
+      if (fOnly) sp.set("fullOnly", "1");
       sp.set("limit", "30");
+      sp.set("offset", String(offset));
 
       const res = await fetch(`/api/music/search?${sp.toString()}`);
       const data = await res.json();
-      setTracks(data.tracks || []);
+      const incoming = (data.tracks || []) as Track[];
+      setHasMore(incoming.length >= 12);
+      setTracks((prev) => {
+        if (!append) return incoming;
+        const seen = new Set(prev.map((t) => t.id));
+        return [...prev, ...incoming.filter((t) => !seen.has(t.id))];
+      });
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   };
 
@@ -174,12 +196,21 @@ function SearchContent() {
             onChange={(e) => setLanguage(e.target.value)}
             className="rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-2.5 text-xs text-white"
           >
-            <option value="">Any Language</option>
-            {LANGUAGES.map((l) => (
-              <option key={l.slug} value={l.slug}>
-                {l.name}
-              </option>
-            ))}
+            <option value="">Any Language (India & World)</option>
+            <optgroup label="India — States & Regional Cinema">
+              {LANGUAGES.filter((l) => l.regionGroup === "india").map((l) => (
+                <option key={l.slug} value={l.slug}>
+                  {l.name} ({l.regionLabel})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Global & World Languages">
+              {LANGUAGES.filter((l) => l.regionGroup === "world").map((l) => (
+                <option key={l.slug} value={l.slug}>
+                  {l.name} ({l.regionLabel})
+                </option>
+              ))}
+            </optgroup>
           </select>
 
           <select
@@ -228,13 +259,28 @@ function SearchContent() {
         </div>
       </form>
 
-      {/* Results */}
+        {/* Results */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between text-sm text-zinc-400">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-400">
           <span className="flex items-center gap-2">
             <SlidersHorizontal className="w-4 h-4 text-purple-400" />
             {loading ? "Searching catalog..." : `${tracks.length} matching tracks`}
           </span>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !fullOnly;
+              setFullOnly(next);
+              void runSearch(query, decade, language, genre, year, next, 0, false);
+            }}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+              fullOnly
+                ? "bg-emerald-500/25 border-emerald-400 text-emerald-200"
+                : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
+            }`}
+          >
+            {fullOnly ? "✓ Full-Length Open Streams Only" : "Filter: Full-Length Open Streams"}
+          </button>
         </div>
 
         {loading ? (
@@ -244,15 +290,31 @@ function SearchContent() {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-            {tracks.map((track) => (
-              <TrackCard
-                key={track.id}
-                track={track}
-                queueContext={tracks}
-                sourceContext="search"
-              />
-            ))}
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+              {tracks.map((track) => (
+                <TrackCard
+                  key={track.id}
+                  track={track}
+                  queueContext={tracks}
+                  sourceContext="search"
+                />
+              ))}
+            </div>
+            {hasMore && tracks.length > 0 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() =>
+                    void runSearch(query, decade, language, genre, year, fullOnly, tracks.length, true)
+                  }
+                  className="px-7 py-3 rounded-full bg-white/10 hover:bg-purple-600/35 border border-white/15 text-sm font-semibold text-white transition disabled:opacity-60"
+                >
+                  {loadingMore ? "Loading More Songs..." : "Load More Songs"}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

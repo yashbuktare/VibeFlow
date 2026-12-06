@@ -15,6 +15,8 @@ export interface LanguageMeta {
   slug: LanguageSlug;
   name: string;
   nativeName: string;
+  regionLabel: string;
+  regionGroup: "india" | "world";
   countryCode: string;
   gradient: string;
   searchSeeds: string[];
@@ -123,78 +125,42 @@ export const DECADES: DecadeMeta[] = [
 ];
 
 export const LANGUAGES: LanguageMeta[] = [
-  {
-    slug: "hindi",
-    name: "Hindi",
-    nativeName: "हिन्दी",
-    countryCode: "in",
-    gradient: "from-pink-500 to-purple-600",
-    searchSeeds: ["hindi bollywood hits", "arijit singh", "pritam hindi"],
-  },
-  {
-    slug: "punjabi",
-    name: "Punjabi",
-    nativeName: "ਪੰਜਾਬੀ",
-    countryCode: "in",
-    gradient: "from-amber-500 to-red-600",
-    searchSeeds: ["punjabi party hits", "diljit dosanjh", "karan aujla", "ap dhillon"],
-  },
-  {
-    slug: "english",
-    name: "English",
-    nativeName: "English",
-    countryCode: "us",
-    gradient: "from-blue-500 to-indigo-700",
-    searchSeeds: ["top pop hits english", "the weeknd", "dua lipa"],
-  },
-  {
-    slug: "tamil",
-    name: "Tamil",
-    nativeName: "தமிழ்",
-    countryCode: "in",
-    gradient: "from-emerald-500 to-teal-700",
-    searchSeeds: ["tamil hits anirudh", "ar rahman tamil", "kollywood hits"],
-  },
-  {
-    slug: "telugu",
-    name: "Telugu",
-    nativeName: "తెలుగు",
-    countryCode: "in",
-    gradient: "from-orange-500 to-pink-600",
-    searchSeeds: ["telugu tollywood hits", "devi sri prasad", "thaman s telugu"],
-  },
-  {
-    slug: "malayalam",
-    name: "Malayalam",
-    nativeName: "മലയാളം",
-    countryCode: "in",
-    gradient: "from-teal-500 to-cyan-700",
-    searchSeeds: ["malayalam movie songs", "sushin shyam", "vineeth sreenivasan"],
-  },
-  {
-    slug: "kannada",
-    name: "Kannada",
-    nativeName: "ಕನ್ನಡ",
-    countryCode: "in",
-    gradient: "from-yellow-500 to-orange-600",
-    searchSeeds: ["kannada hits", "sanjith hegde", "kgf kannada songs"],
-  },
-  {
-    slug: "bengali",
-    name: "Bengali",
-    nativeName: "বাংলা",
-    countryCode: "in",
-    gradient: "from-rose-500 to-violet-700",
-    searchSeeds: ["bengali modern songs", "anupam roy", "arijit singh bengali"],
-  },
-  {
-    slug: "international",
-    name: "International",
-    nativeName: "Global",
-    countryCode: "gb",
-    gradient: "from-fuchsia-500 to-blue-600",
-    searchSeeds: ["latin reggaeton hits", "kpop global hits", "afrobeats party"],
-  },
+  // Indian States & Regional Cinema Languages
+  { slug: "hindi", name: "Hindi", nativeName: "हिन्दी", regionLabel: "Pan-India / North", regionGroup: "india", countryCode: "in", gradient: "from-pink-500 to-purple-600", searchSeeds: ["hindi bollywood hits", "arijit singh", "kishore kumar"] },
+  { slug: "punjabi", name: "Punjabi", nativeName: "ਪੰਜਾਬੀ", regionLabel: "Punjab / Chandigarh", regionGroup: "india", countryCode: "in", gradient: "from-amber-500 to-red-600", searchSeeds: ["punjabi party hits", "diljit dosanjh", "karan aujla"] },
+  { slug: "tamil", name: "Tamil", nativeName: "தமிழ்", regionLabel: "Tamil Nadu / Puducherry", regionGroup: "india", countryCode: "in", gradient: "from-emerald-500 to-teal-700", searchSeeds: ["tamil hits anirudh", "ar rahman tamil", "ilaiyaraaja tamil"] },
+  { slug: "telugu", name: "Telugu", nativeName: "తెలుగు", regionLabel: "Andhra Pradesh / Telangana", regionGroup: "india", countryCode: "in", gradient: "from-orange-500 to-pink-600", searchSeeds: ["telugu tollywood hits", "devi sri prasad", "thaman s telugu"] },
+  { slug: "malayalam", name: "Malayalam", nativeName: "മലയാളം", regionLabel: "Kerala / Lakshadweep", regionGroup: "india", countryCode: "in", gradient: "from-teal-500 to-cyan-700", searchSeeds: ["malayalam movie songs", "sushin shyam", "yesudas malayalam"] },
+  { slug: "kannada", name: "Kannada", nativeName: "ಕನ್ನಡ", regionLabel: "Karnataka", regionGroup: "india", countryCode: "in", gradient: "from-yellow-500 to-orange-600", searchSeeds: ["kannada hits", "sanjith hegde", "rajkumar kannada"] },
+  { slug: "bengali", name: "Bengali", nativeName: "বাংলা", regionLabel: "West Bengal / Tripura", regionGroup: "india", countryCode: "in", gradient: "from-rose-500 to-violet-700", searchSeeds: ["bengali modern songs", "anupam roy", "hemanta mukherjee"] },
+  { slug: "marathi", name: "Marathi", nativeName: "मराठी", regionLabel: "Maharashtra", regionGroup: "india", countryCode: "in", gradient: "from-orange-600 to-amber-700", searchSeeds: ["marathi cinema songs", "ajay atul marathi", "sanju rathod"] },
+  { slug: "gujarati", name: "Gujarati", nativeName: "ગુજરાતી", regionLabel: "Gujarat", regionGroup: "india", countryCode: "in", gradient: "from-fuchsia-500 to-amber-600", searchSeeds: ["gujarati songs", "sachin jigar gujarati", "kirtidan gadhvi"] },
+  { slug: "bhojpuri", name: "Bhojpuri", nativeName: "भोजपुरी", regionLabel: "Bihar / Eastern UP", regionGroup: "india", countryCode: "in", gradient: "from-red-500 to-rose-700", searchSeeds: ["bhojpuri hit songs", "pawan singh bhojpuri", "khesari lal yadav"] },
+  { slug: "haryanvi", name: "Haryanvi", nativeName: "हरियाणवी", regionLabel: "Haryana / NCR", regionGroup: "india", countryCode: "in", gradient: "from-lime-600 to-emerald-700", searchSeeds: ["haryanvi songs", "masoom sharma", "renuka panwar"] },
+  { slug: "rajasthani", name: "Rajasthani", nativeName: "राजस्थानी", regionLabel: "Rajasthan", regionGroup: "india", countryCode: "in", gradient: "from-amber-600 to-rose-600", searchSeeds: ["rajasthani folk songs", "mame khan", "swaroop khan"] },
+  { slug: "odia", name: "Odia", nativeName: "ଓଡ଼ିଆ", regionLabel: "Odisha", regionGroup: "india", countryCode: "in", gradient: "from-cyan-600 to-blue-700", searchSeeds: ["odia movie songs", "humane sagar odia", "aseema panda"] },
+  { slug: "assamese", name: "Assamese", nativeName: "অসমীয়া", regionLabel: "Assam / Northeast", regionGroup: "india", countryCode: "in", gradient: "from-green-600 to-teal-700", searchSeeds: ["assamese songs", "zubeen garg", "papon assamese"] },
+  { slug: "kashmiri", name: "Kashmiri", nativeName: "کٲشُر", regionLabel: "Jammu & Kashmir", regionGroup: "india", countryCode: "in", gradient: "from-sky-500 to-indigo-700", searchSeeds: ["kashmiri folk songs", "ali saffudin", "yemberzal kashmiri"] },
+  { slug: "konkani", name: "Konkani", nativeName: "कोंकणी", regionLabel: "Goa / Konkan Coast", regionGroup: "india", countryCode: "in", gradient: "from-teal-500 to-blue-600", searchSeeds: ["konkani songs goa", "remo fernandes konkani", "lorna konkani"] },
+  { slug: "manipuri", name: "Manipuri", nativeName: "মৈতৈলোন্", regionLabel: "Manipur / Northeast", regionGroup: "india", countryCode: "in", gradient: "from-indigo-500 to-purple-700", searchSeeds: ["manipuri songs", "mangangcha", "tapta manipuri"] },
+  { slug: "nepali", name: "Nepali", nativeName: "नेपाली", regionLabel: "Sikkim / Darjeeling / Nepal", regionGroup: "india", countryCode: "in", gradient: "from-rose-600 to-red-700", searchSeeds: ["nepali songs", "sajjan raj vaidya", "bipul chettri"] },
+  { slug: "urdu", name: "Urdu", nativeName: "اردو", regionLabel: "Ghazal / Sufi / Classical", regionGroup: "india", countryCode: "in", gradient: "from-purple-600 to-slate-800", searchSeeds: ["urdu ghazals nusrat fateh ali khan", "mehdi hassan", "rahat fateh ali khan"] },
+  { slug: "tulu", name: "Tulu", nativeName: "ತುಳು", regionLabel: "Coastal Karnataka / Tulunadu", regionGroup: "india", countryCode: "in", gradient: "from-emerald-600 to-cyan-700", searchSeeds: ["tulu movie songs", "manikanth kadri tulu"] },
+  { slug: "maithili", name: "Maithili", nativeName: "मैथिली", regionLabel: "Mithila / Bihar", regionGroup: "india", countryCode: "in", gradient: "from-amber-500 to-pink-600", searchSeeds: ["maithili songs", "maithili thakur"] },
+  { slug: "sanskrit", name: "Sanskrit", nativeName: "संस्कृतम्", regionLabel: "Classical & Chants", regionGroup: "india", countryCode: "in", gradient: "from-yellow-600 to-amber-800", searchSeeds: ["sanskrit shlokas classical", "pandit jasraj sanskrit"] },
+
+  // Global / World Languages
+  { slug: "english", name: "English", nativeName: "English", regionLabel: "USA / UK / Global", regionGroup: "world", countryCode: "us", gradient: "from-blue-500 to-indigo-700", searchSeeds: ["top pop hits english", "the weeknd", "dua lipa"] },
+  { slug: "spanish", name: "Spanish", nativeName: "Español", regionLabel: "Spain & Latin America", regionGroup: "world", countryCode: "es", gradient: "from-red-500 to-amber-600", searchSeeds: ["bad bunny karol g", "latin reggaeton hits", "shakira spanish"] },
+  { slug: "korean", name: "Korean", nativeName: "한국어", regionLabel: "South Korea (K-Pop)", regionGroup: "world", countryCode: "kr", gradient: "from-pink-500 to-indigo-600", searchSeeds: ["bts blackpink kpop", "newjeans stray kids", "korean ost"] },
+  { slug: "japanese", name: "Japanese", nativeName: "日本語", regionLabel: "Japan (J-Pop / Anime)", regionGroup: "world", countryCode: "jp", gradient: "from-rose-500 to-slate-700", searchSeeds: ["yoasobi kenshi yonezu", "radwimps anime ost", "jpop hits"] },
+  { slug: "arabic", name: "Arabic", nativeName: "العربية", regionLabel: "Middle East & North Africa", regionGroup: "world", countryCode: "ae", gradient: "from-amber-500 to-emerald-700", searchSeeds: ["amr diab saad lamjarred", "arabic pop hits", "nancy ajram"] },
+  { slug: "french", name: "French", nativeName: "Français", regionLabel: "France / Francophone", regionGroup: "world", countryCode: "fr", gradient: "from-blue-600 to-rose-600", searchSeeds: ["stromae indila french", "aya nakamura", "french pop hits"] },
+  { slug: "portuguese", name: "Portuguese", nativeName: "Português", regionLabel: "Brazil & Portugal", regionGroup: "world", countryCode: "br", gradient: "from-green-500 to-yellow-600", searchSeeds: ["anitta brazilian funk", "bossa nova brazil", "portuguese hits"] },
+  { slug: "turkish", name: "Turkish", nativeName: "Türkçe", regionLabel: "Turkey", regionGroup: "world", countryCode: "tr", gradient: "from-red-600 to-rose-800", searchSeeds: ["tarkan turkish pop", "zeynep bastik", "turkish cinema music"] },
+  { slug: "african", name: "Afrobeats", nativeName: "Africa", regionLabel: "Nigeria / Ghana / South Africa", regionGroup: "world", countryCode: "ng", gradient: "from-emerald-500 to-amber-600", searchSeeds: ["burna boy wizkid", "rema tyla amapiano", "afrobeats hits"] },
+  { slug: "german", name: "German", nativeName: "Deutsch", regionLabel: "Germany / Austria / Switzerland", regionGroup: "world", countryCode: "de", gradient: "from-zinc-600 to-amber-700", searchSeeds: ["rammstein apache 207", "german pop electro"] },
+  { slug: "international", name: "World Mix", nativeName: "Global", regionLabel: "All International", regionGroup: "world", countryCode: "gb", gradient: "from-fuchsia-500 to-blue-600", searchSeeds: ["global world music hits", "italian persian russian hits"] },
 ];
 
 export const GENRES: GenreMeta[] = [
@@ -332,13 +298,36 @@ export function getDecadeFromYear(year: number): DecadeSlug {
 export function inferLanguage(text: string, fallback: LanguageSlug = "english"): LanguageSlug {
   const lower = text.toLowerCase();
   if (lower.includes("punjabi") || lower.includes("bhangra") || lower.includes("dosanjh") || lower.includes("aujla") || lower.includes("dhillon") || lower.includes("moose")) return "punjabi";
-  if (lower.includes("hindi") || lower.includes("bollywood") || lower.includes("arijit") || lower.includes("pritam") || lower.includes("kumar sanu") || lower.includes("shreya ghoshal")) return "hindi";
+  if (lower.includes("hindi") || lower.includes("bollywood") || lower.includes("arijit") || lower.includes("pritam") || lower.includes("kumar sanu") || lower.includes("kishore kumar") || lower.includes("shreya ghoshal")) return "hindi";
   if (lower.includes("tamil") || lower.includes("kollywood") || lower.includes("anirudh")) return "tamil";
   if (lower.includes("telugu") || lower.includes("tollywood") || lower.includes("thaman")) return "telugu";
   if (lower.includes("malayalam") || lower.includes("mollywood")) return "malayalam";
   if (lower.includes("kannada") || lower.includes("sandalwood")) return "kannada";
   if (lower.includes("bengali") || lower.includes("bangla")) return "bengali";
-  if (lower.includes("latin") || lower.includes("k-pop") || lower.includes("kpop") || lower.includes("spanish") || lower.includes("french") || lower.includes("afrobeat")) return "international";
+  if (lower.includes("marathi") || lower.includes("ajay-atul")) return "marathi";
+  if (lower.includes("gujarati")) return "gujarati";
+  if (lower.includes("bhojpuri")) return "bhojpuri";
+  if (lower.includes("haryanvi")) return "haryanvi";
+  if (lower.includes("rajasthani")) return "rajasthani";
+  if (lower.includes("odia") || lower.includes("oriya")) return "odia";
+  if (lower.includes("assamese")) return "assamese";
+  if (lower.includes("kashmiri")) return "kashmiri";
+  if (lower.includes("konkani")) return "konkani";
+  if (lower.includes("manipuri")) return "manipuri";
+  if (lower.includes("nepali")) return "nepali";
+  if (lower.includes("urdu") || lower.includes("ghazal")) return "urdu";
+  if (lower.includes("tulu")) return "tulu";
+  if (lower.includes("maithili")) return "maithili";
+  if (lower.includes("sanskrit")) return "sanskrit";
+  if (lower.includes("spanish") || lower.includes("latin") || lower.includes("reggaeton")) return "spanish";
+  if (lower.includes("korean") || lower.includes("k-pop") || lower.includes("kpop")) return "korean";
+  if (lower.includes("japanese") || lower.includes("j-pop") || lower.includes("anime")) return "japanese";
+  if (lower.includes("arabic")) return "arabic";
+  if (lower.includes("french")) return "french";
+  if (lower.includes("portuguese") || lower.includes("brazil")) return "portuguese";
+  if (lower.includes("turkish")) return "turkish";
+  if (lower.includes("afrobeat") || lower.includes("amapiano") || lower.includes("african")) return "african";
+  if (lower.includes("german")) return "german";
   return fallback;
 }
 

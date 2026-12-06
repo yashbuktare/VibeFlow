@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { searchCatalog } from "@/lib/music/catalog";
+import { LANGUAGES } from "@/lib/music/taxonomy";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import type { DecadeSlug, GenreSlug, LanguageSlug } from "@/types/music";
+
+const VALID_LANGUAGE_SLUGS = LANGUAGES.map((l) => l.slug);
 
 const querySchema = z.object({
   q: z.string().max(120).optional(),
@@ -20,18 +23,8 @@ const querySchema = z.object({
     ])
     .optional(),
   language: z
-    .enum([
-      "hindi",
-      "punjabi",
-      "english",
-      "tamil",
-      "telugu",
-      "malayalam",
-      "kannada",
-      "bengali",
-      "international",
-      "",
-    ])
+    .string()
+    .refine((val) => val === "" || VALID_LANGUAGE_SLUGS.includes(val as LanguageSlug))
     .optional(),
   genre: z
     .enum([
@@ -55,6 +48,8 @@ const querySchema = z.object({
     .optional(),
   year: z.string().optional(),
   limit: z.string().optional(),
+  offset: z.string().optional(),
+  fullOnly: z.string().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -72,6 +67,8 @@ export async function GET(req: NextRequest) {
     genre: sp.get("genre") || "",
     year: sp.get("year") || undefined,
     limit: sp.get("limit") || undefined,
+    offset: sp.get("offset") || undefined,
+    fullOnly: sp.get("fullOnly") || undefined,
   });
 
   if (!parsed.success) {
@@ -80,6 +77,7 @@ export async function GET(req: NextRequest) {
 
   const yearNum = parsed.data.year ? parseInt(parsed.data.year, 10) : null;
   const limitNum = parsed.data.limit ? parseInt(parsed.data.limit, 10) : 24;
+  const offsetNum = parsed.data.offset ? parseInt(parsed.data.offset, 10) : 0;
 
   const tracks = await searchCatalog({
     query: parsed.data.q,
@@ -88,6 +86,8 @@ export async function GET(req: NextRequest) {
     genre: (parsed.data.genre || "") as GenreSlug | "",
     year: Number.isFinite(yearNum) ? yearNum : null,
     limit: Number.isFinite(limitNum) ? limitNum : 24,
+    offset: Number.isFinite(offsetNum) ? offsetNum : 0,
+    fullOnly: parsed.data.fullOnly === "1" || parsed.data.fullOnly === "true",
   });
 
   return NextResponse.json({ tracks, count: tracks.length });

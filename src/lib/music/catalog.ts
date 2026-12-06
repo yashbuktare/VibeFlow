@@ -1,4 +1,5 @@
 import { db } from "@/lib/db/repository";
+import { getTrendingAudiusTracks, searchAudiusTracks } from "@/lib/music/audius";
 import { searchItunesTracks } from "@/lib/music/itunes";
 import { searchSpotifyTracks } from "@/lib/music/spotify";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
@@ -31,16 +32,21 @@ export interface SearchFilters {
   genre?: GenreSlug | "";
   year?: number | null;
   limit?: number;
+  offset?: number;
+  fullOnly?: boolean;
 }
 
 export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
-  const limit = Math.min(filters.limit || 24, 48);
+  const limit = Math.min(filters.limit || 24, 50);
+  const offset = Math.max(0, filters.offset || 0);
   const terms: string[] = [];
+  const langMeta = filters.language
+    ? LANGUAGES.find((l) => l.slug === filters.language)
+    : undefined;
 
   if (filters.query?.trim()) terms.push(filters.query.trim());
-  if (filters.language) {
-    const lang = LANGUAGES.find((l) => l.slug === filters.language);
-    if (lang) terms.push(lang.name);
+  if (langMeta) {
+    terms.push(filters.query?.trim() ? langMeta.name : langMeta.searchSeeds[0]);
   }
   if (filters.genre) {
     const g = GENRES.find((item) => item.slug === filters.genre);
@@ -50,40 +56,56 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
     terms.push(String(filters.year));
   } else if (filters.decade) {
     const d = DECADES.find((item) => item.slug === filters.decade);
-    if (d && !filters.query?.trim()) {
+    if (d && !filters.query?.trim() && !langMeta) {
       terms.push(d.searchSeeds[0]);
     }
   }
 
   const searchTerm = terms.join(" ").trim() || "top bollywood pop hits 2025";
-  const country = filters.language === "english" || filters.language === "international" ? "US" : "IN";
+  const country = langMeta ? langMeta.countryCode.toUpperCase() : "IN";
 
-  const [itunesPrimary, spotifyTracks] = await Promise.all([
-    searchItunesTracks(searchTerm, {
-      country,
-      limit: Math.min(limit + 15, 50),
+  const [itunesPrimary, itunesSecondarySeed, spotifyTracks, audiusTracks] = await Promise.all([
+    filters.fullOnly
+      ? Promise.resolve([])
+      : searchItunesTracks(searchTerm, {
+          country,
+          limit: Math.min(limit + 15, 50),
+          offset,
+          languageHint: filters.language || undefined,
+        }),
+    !filters.fullOnly && langMeta && langMeta.searchSeeds[1] && offset === 0 && !filters.query?.trim()
+      ? searchItunesTracks(langMeta.searchSeeds[1], {
+          country,
+          limit: 15,
+          languageHint: filters.language || undefined,
+        })
+      : Promise.resolve([]),
+    filters.fullOnly ? Promise.resolve([]) : searchSpotifyTracks(searchTerm, 12),
+    searchAudiusTracks(searchTerm, {
+      limit: filters.fullOnly ? limit : 8,
       languageHint: filters.language || undefined,
     }),
-    searchSpotifyTracks(searchTerm, 12),
   ]);
 
-  let combined = dedupeTracks([...itunesPrimary, ...spotifyTracks]);
+  let combined = dedupeTracks([
+    ...(filters.fullOnly ? audiusTracks : [...itunesPrimary, ...itunesSecondarySeed, ...spotifyTracks, ...audiusTracks]),
+  ]);
 
   // If filtering by decade without exact year, enrich with decade seeds and prioritize original-era releases
-  if (filters.decade) {
+  if (filters.decade && !filters.fullOnly) {
     const dec = DECADES.find((d) => d.slug === filters.decade);
     if (dec) {
       const strict = combined.filter(
         (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
       );
-      if (strict.length >= 8) {
+      if (strict.length >= 10) {
         combined = strict;
       } else {
         const extraBatches = await Promise.all(
           dec.searchSeeds.slice(0, 2).map((seed) =>
             searchItunesTracks(
               filters.query?.trim() ? `${filters.query.trim()} ${seed}` : seed,
-              { country, limit: 20, languageHint: filters.language || undefined }
+              { country, limit: 20, offset, languageHint: filters.language || undefined }
             )
           )
         );
@@ -103,7 +125,7 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
     if (byYear.length > 0) combined = byYear;
   }
 
-  // Prioritize tracks with playable preview URLs
+  // Prioritize tracks with playable audio streams
   combined.sort((a, b) => Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl)));
 
   const sliced = combined.slice(0, limit);
@@ -201,35 +223,63 @@ export async function getHomeCollections(): Promise<HomeSection[]> {
       country: "IN",
     },
     {
+      id: "india-regional",
+      title: "All-India Regional Cinema & Folk",
+      subtitle: "Marathi, Tamil, Telugu, Gujarati, Bhojpuri, Haryanvi, Bengali, Odia & Assamese hits",
+      badge: "ALL INDIA",
+      href: "/discover?language=marathi",
+      queries: ["marathi ajay atul sanju rathod", "bhojpuri gujarati haryanvi hits", "anirudh tamil thaman telugu"],
+      country: "IN",
+    },
+    {
       id: "international",
-      title: "International Hits",
-      subtitle: "Global pop, hip-hop, Afro-beats & electronic chart-toppers",
-      badge: "GLOBAL",
-      href: "/discover?language=english",
-      queries: ["dua lipa bruno mars", "billie eilish kendrick lamar", "fred again latin hits"],
+      title: "International & World Cinema Hits",
+      subtitle: "English, Korean K-Pop, Spanish Latin, Japanese J-Pop, Arabic & Afrobeats",
+      badge: "WORLD",
+      href: "/discover?language=korean",
+      queries: ["dua lipa bruno mars", "bts blackpink bad bunny", "saad lamjarred burna boy stromae"],
       country: "US",
     },
   ];
 
-  const sections = await Promise.all(
-    specs.map(async (spec) => {
-      const results = await Promise.all(
-        spec.queries.map((q) => searchItunesTracks(q, { country: spec.country, limit: 8 }))
-      );
-      const tracks = dedupeTracks(results.flat())
-        .filter((t) => Boolean(t.artworkUrl))
-        .slice(0, 12);
-      void db.cacheTracks(tracks);
-      return {
-        id: spec.id,
-        title: spec.title,
-        subtitle: spec.subtitle,
-        badge: spec.badge,
-        href: spec.href,
-        tracks,
-      };
-    })
-  );
+  const [itunesSections, audiusTrending] = await Promise.all([
+    Promise.all(
+      specs.map(async (spec) => {
+        const results = await Promise.all(
+          spec.queries.map((q) => searchItunesTracks(q, { country: spec.country, limit: 8 }))
+        );
+        const tracks = dedupeTracks(results.flat())
+          .filter((t) => Boolean(t.artworkUrl))
+          .slice(0, 12);
+        void db.cacheTracks(tracks);
+        return {
+          id: spec.id,
+          title: spec.title,
+          subtitle: spec.subtitle,
+          badge: spec.badge,
+          href: spec.href,
+          tracks,
+        };
+      })
+    ),
+    getTrendingAudiusTracks(12),
+  ]);
+
+  const sections: HomeSection[] = [
+    ...itunesSections,
+    ...(audiusTrending.length > 0
+      ? [
+          {
+            id: "full-length-open",
+            title: "Full-Length Open Streams",
+            subtitle: "100% full-length tracks streamed via Audius open music protocol",
+            badge: "FULL TRACKS",
+            href: "/discover?fullOnly=1",
+            tracks: audiusTrending,
+          },
+        ]
+      : []),
+  ];
 
   cachedHome = {
     sections,

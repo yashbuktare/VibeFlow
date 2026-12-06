@@ -345,25 +345,51 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           </section>
         )}
 
-        {/* LANGUAGES GRID */}
-        <section className="space-y-5">
+        {/* LANGUAGES GRID (All Indian States + World) */}
+        <section className="space-y-6">
           <div>
-            <h2 className="text-2xl font-bold text-white">Explore By Language</h2>
+            <h2 className="text-2xl font-bold text-white">Explore By Language — Every Indian State & The World</h2>
             <p className="text-sm text-zinc-400 mt-1">
-              Hindi, Punjabi, English, Tamil, Telugu, Malayalam, Kannada, Bengali & Global
+              22 Indian state & regional languages plus global cinema and international hits
             </p>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
-            {LANGUAGES.map((lang) => (
-              <Link
-                key={lang.slug}
-                href={`/discover?language=${lang.slug}`}
-                className={`rounded-2xl p-3.5 bg-gradient-to-br ${lang.gradient} hover:scale-105 transition text-center shadow-lg`}
-              >
-                <p className="text-sm font-bold text-white">{lang.name}</p>
-                <p className="text-xs text-white/80 mt-0.5">{lang.nativeName}</p>
-              </Link>
-            ))}
+
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-purple-300">
+              India — States & Regional Cinema
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-2.5">
+              {LANGUAGES.filter((l) => l.regionGroup === "india").map((lang) => (
+                <Link
+                  key={lang.slug}
+                  href={`/discover?language=${lang.slug}`}
+                  className={`rounded-2xl p-3 bg-gradient-to-br ${lang.gradient} hover:scale-105 transition text-center shadow-lg`}
+                >
+                  <p className="text-xs font-bold text-white truncate">{lang.name}</p>
+                  <p className="text-[11px] text-white/85 truncate">{lang.nativeName}</p>
+                  <p className="text-[9px] text-white/70 truncate mt-0.5">{lang.regionLabel}</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-xs font-semibold uppercase tracking-widest text-blue-300">
+              Global & World Languages
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-11 gap-2.5">
+              {LANGUAGES.filter((l) => l.regionGroup === "world").map((lang) => (
+                <Link
+                  key={lang.slug}
+                  href={`/discover?language=${lang.slug}`}
+                  className={`rounded-2xl p-3 bg-gradient-to-br ${lang.gradient} hover:scale-105 transition text-center shadow-lg`}
+                >
+                  <p className="text-xs font-bold text-white truncate">{lang.name}</p>
+                  <p className="text-[11px] text-white/85 truncate">{lang.nativeName}</p>
+                  <p className="text-[9px] text-white/70 truncate mt-0.5">{lang.regionLabel}</p>
+                </Link>
+              ))}
+            </div>
           </div>
         </section>
 

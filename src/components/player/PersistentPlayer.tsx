@@ -160,8 +160,17 @@ export function PersistentPlayer() {
                     }`}
                   >
                     <Video className="w-3.5 h-3.5" />
-                    {youtubeMode ? "YouTube Active" : "Official Video"}
+                    {youtubeMode ? "YouTube Active" : "Full Video (YouTube)"}
                   </button>
+                  <a
+                    href={`https://music.youtube.com/search?q=${encodeURIComponent(`${currentTrack.title} ${currentTrack.artistName}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    YT Music
+                  </a>
                   <a
                     href={currentTrack.externalUrl}
                     target="_blank"
@@ -267,7 +276,12 @@ export function PersistentPlayer() {
                           <span>{formatTime(currentTime)}</span>
                           <span>
                             {formatTime(duration)} (
-                            {currentTrack.previewUrl ? "Licensed Preview" : "Metadata"})
+                            {currentTrack.isFullTrack
+                              ? "Full Track"
+                              : currentTrack.previewUrl
+                              ? "30s Licensed Preview"
+                              : "Metadata"}
+                            )
                           </span>
                         </div>
                       </div>

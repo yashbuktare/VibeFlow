@@ -334,38 +334,59 @@ ALTER TABLE public.artists ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.albums ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.songs ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Public read languages" ON public.languages;
 CREATE POLICY "Public read languages" ON public.languages FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public read genres" ON public.genres;
 CREATE POLICY "Public read genres" ON public.genres FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public read artists" ON public.artists;
 CREATE POLICY "Public read artists" ON public.artists FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public read albums" ON public.albums;
 CREATE POLICY "Public read albums" ON public.albums FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public read songs" ON public.songs;
 CREATE POLICY "Public read songs" ON public.songs FOR SELECT USING (true);
 
 -- User profile policies
+DROP POLICY IF EXISTS "Users read own profile" ON public.users;
 CREATE POLICY "Users read own profile" ON public.users FOR SELECT USING (auth.uid() = id);
+DROP POLICY IF EXISTS "Users update own profile" ON public.users;
 CREATE POLICY "Users update own profile" ON public.users FOR UPDATE USING (auth.uid() = id);
 
 -- Playlist policies
+DROP POLICY IF EXISTS "Read public or own playlists" ON public.playlists;
 CREATE POLICY "Read public or own playlists" ON public.playlists FOR SELECT USING (is_public = true OR auth.uid() = user_id);
+DROP POLICY IF EXISTS "Manage own playlists" ON public.playlists;
 CREATE POLICY "Manage own playlists" ON public.playlists FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Read playlist tracks" ON public.playlist_tracks;
 CREATE POLICY "Read playlist tracks" ON public.playlist_tracks FOR SELECT USING (
   EXISTS (SELECT 1 FROM public.playlists p WHERE p.id = playlist_id AND (p.is_public = true OR p.user_id = auth.uid()))
 );
+DROP POLICY IF EXISTS "Manage own playlist tracks" ON public.playlist_tracks;
 CREATE POLICY "Manage own playlist tracks" ON public.playlist_tracks FOR ALL USING (
   EXISTS (SELECT 1 FROM public.playlists p WHERE p.id = playlist_id AND p.user_id = auth.uid())
 );
 
 -- Favorites & history policies
+DROP POLICY IF EXISTS "Manage own favorites" ON public.favorites;
 CREATE POLICY "Manage own favorites" ON public.favorites FOR ALL USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Manage own history" ON public.listening_history;
 CREATE POLICY "Manage own history" ON public.listening_history FOR ALL USING (auth.uid() = user_id);
 
 -- Party session collaborative policies (anyone with room code can participate via server/realtime)
+DROP POLICY IF EXISTS "Public read active parties" ON public.party_sessions;
 CREATE POLICY "Public read active parties" ON public.party_sessions FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Authenticated create parties" ON public.party_sessions;
 CREATE POLICY "Authenticated create parties" ON public.party_sessions FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Host update party" ON public.party_sessions;
 CREATE POLICY "Host update party" ON public.party_sessions FOR UPDATE USING (true);
+DROP POLICY IF EXISTS "Public read participants" ON public.party_participants;
 CREATE POLICY "Public read participants" ON public.party_participants FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public join participants" ON public.party_participants;
 CREATE POLICY "Public join participants" ON public.party_participants FOR INSERT WITH CHECK (true);
+DROP POLICY IF EXISTS "Public read shared queues" ON public.shared_queues;
 CREATE POLICY "Public read shared queues" ON public.shared_queues FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public modify shared queues" ON public.shared_queues;
 CREATE POLICY "Public modify shared queues" ON public.shared_queues FOR ALL USING (true);
+DROP POLICY IF EXISTS "Public read/write votes" ON public.votes;
 CREATE POLICY "Public read/write votes" ON public.votes FOR ALL USING (true);
 
 -- Function & Trigger: Auto-create public.users profile on auth.users signup

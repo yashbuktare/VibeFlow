@@ -2,15 +2,45 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db/repository";
-import { isSupabaseConfigured } from "@/lib/env";
+import { env, isSupabaseConfigured } from "@/lib/env";
 import type { GenreSlug, LanguageSlug } from "@/types/music";
 
+const TRACKED_OAUTH_PROVIDERS = [
+  "google",
+  "apple",
+  "twitter",
+  "github",
+  "discord",
+  "spotify",
+];
+
+async function fetchEnabledOAuthProviders(): Promise<string[]> {
+  if (!isSupabaseConfigured()) return [];
+  try {
+    const res = await fetch(`${env.supabaseUrl}/auth/v1/settings`, {
+      headers: { apikey: env.supabaseAnonKey },
+      next: { revalidate: 60 },
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { external?: Record<string, boolean> };
+    const ext = data.external || {};
+    return TRACKED_OAUTH_PROVIDERS.filter((p) => ext[p] === true);
+  } catch {
+    return [];
+  }
+}
+
 export async function GET() {
-  const user = await getCurrentUser();
+  const [user, enabledOAuthProviders] = await Promise.all([
+    getCurrentUser(),
+    fetchEnabledOAuthProviders(),
+  ]);
+
   return NextResponse.json({
     user,
     authMode: isSupabaseConfigured() ? "supabase" : "local",
-    googleOAuthEnabled: isSupabaseConfigured(),
+    googleOAuthEnabled: enabledOAuthProviders.includes("google"),
+    enabledOAuthProviders,
   });
 }
 

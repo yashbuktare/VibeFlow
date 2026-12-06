@@ -83,7 +83,15 @@ export function PersistentPlayer() {
     toggleYouTubeMode,
   } = usePlayer();
 
-  const { isSongFavorited, toggleFavoriteSong, googleOAuthEnabled } = useAuth();
+  const { isSongFavorited, toggleFavoriteSong, enabledOAuthProviders } = useAuth();
+  const activeSocials = [
+    { id: "google", label: "Google" },
+    { id: "apple", label: "Apple" },
+    { id: "twitter", label: "X / Twitter" },
+    { id: "github", label: "GitHub" },
+    { id: "discord", label: "Discord" },
+    { id: "spotify", label: "Spotify" },
+  ].filter((p) => enabledOAuthProviders.includes(p.id));
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -173,16 +181,9 @@ export function PersistentPlayer() {
           Sign In with Email / Magic Link
         </Link>
 
-        {googleOAuthEnabled && (
+        {activeSocials.length > 0 && (
           <div className="grid grid-cols-3 gap-2 pt-1">
-            {[
-              { id: "google", label: "Google" },
-              { id: "apple", label: "Apple" },
-              { id: "twitter", label: "X / Twitter" },
-              { id: "github", label: "GitHub" },
-              { id: "discord", label: "Discord" },
-              { id: "spotify", label: "Spotify" },
-            ].map((p) => (
+            {activeSocials.map((p) => (
               <a
                 key={p.id}
                 href={`/api/auth/oauth/${p.id}`}

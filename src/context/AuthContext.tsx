@@ -8,6 +8,7 @@ interface AuthContextValue {
   loading: boolean;
   authMode: "supabase" | "local";
   googleOAuthEnabled: boolean;
+  enabledOAuthProviders: string[];
   favorites: FavoriteItem[];
   playlists: UserPlaylist[];
   refreshAuth: () => Promise<void>;
@@ -26,6 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authMode, setAuthMode] = useState<"supabase" | "local">("local");
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [enabledOAuthProviders, setEnabledOAuthProviders] = useState<string[]>([]);
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [playlists, setPlaylists] = useState<UserPlaylist[]>([]);
 
@@ -56,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(data.user || null);
         setAuthMode(data.authMode || "local");
         setGoogleOAuthEnabled(Boolean(data.googleOAuthEnabled));
+        setEnabledOAuthProviders(Array.isArray(data.enabledOAuthProviders) ? data.enabledOAuthProviders : []);
       }
     } finally {
       setLoading(false);
@@ -126,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         authMode,
         googleOAuthEnabled,
+        enabledOAuthProviders,
         favorites,
         playlists,
         refreshAuth,

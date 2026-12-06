@@ -17,7 +17,8 @@ const OAUTH_PROVIDERS = [
 function AuthContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { authMode, googleOAuthEnabled, refreshAuth, refreshLibrary } = useAuth();
+  const { authMode, enabledOAuthProviders, refreshAuth, refreshLibrary } = useAuth();
+  const activeProviders = OAUTH_PROVIDERS.filter((p) => enabledOAuthProviders.includes(p.id));
   const [mode, setMode] = useState<"login" | "register" | "magic">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -247,9 +248,9 @@ function AuthContent() {
             Or Continue With
           </p>
 
-          {googleOAuthEnabled ? (
+          {activeProviders.length > 0 ? (
             <div className="grid grid-cols-2 gap-2.5">
-              {OAUTH_PROVIDERS.map((p) => (
+              {activeProviders.map((p) => (
                 <a
                   key={p.id}
                   href={`/api/auth/oauth/${p.id}`}
@@ -262,11 +263,12 @@ function AuthContent() {
           ) : (
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 text-[11px] text-zinc-400 space-y-1">
               <p className="font-semibold text-zinc-300">
-                Auth Mode: {authMode === "supabase" ? "Supabase Auth" : "Local Session Mode"}
+                Auth Mode: {authMode === "supabase" ? "Email & Magic Link Ready" : "Local Session Mode"}
               </p>
               <p>
-                Social logins (Google, Apple, X/Twitter, GitHub, Discord, Spotify) activate when
-                Supabase credentials are configured.
+                {authMode === "supabase"
+                  ? "Use Email + Password or Magic Link above to sign in immediately. Social logins (Google, Apple, X, GitHub, Discord, Spotify) appear automatically once enabled in Supabase → Authentication → Providers."
+                  : "Social logins activate when Supabase credentials are configured."}
               </p>
             </div>
           )}

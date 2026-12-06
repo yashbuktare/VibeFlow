@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import type { Track } from "@/types/music";
+import { useAuth } from "@/context/AuthContext";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -68,6 +69,8 @@ interface PlayerContextValue {
   youtubeVideoId: string | null;
   youtubeMode: boolean;
   youtubeAvailable: boolean;
+  authGateOpen: boolean;
+  setAuthGateOpen: (open: boolean) => void;
   registerYtContainer: (el: HTMLDivElement | null) => void;
   playTrack: (
     track: Track,
@@ -115,6 +118,7 @@ function loadYouTubeIframeApi(): Promise<void> {
 }
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
@@ -139,6 +143,42 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [youtubeVideoId, setYoutubeVideoId] = useState<string | null>(null);
   const [youtubeMode, setYoutubeMode] = useState(false);
   const [youtubeAvailable, setYoutubeAvailable] = useState(false);
+  const [authGateOpen, setAuthGateOpen] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setAuthGateOpen(false);
+    }
+  }, [user]);
+
+  const checkGuestPlaybackAllowed = useCallback(
+    (trackId: string): boolean => {
+      if (user) return true;
+      try {
+        const firstId = localStorage.getItem("vibeflow_guest_song_id");
+        if (!firstId) {
+          localStorage.setItem("vibeflow_guest_song_id", trackId);
+          return true;
+        }
+        if (firstId === trackId) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
+
+      audioRef.current?.pause();
+      try {
+        ytPlayerRef.current?.pauseVideo();
+      } catch {
+        // ignore
+      }
+      setIsPlaying(false);
+      setAuthGateOpen(true);
+      return false;
+    },
+    [user]
+  );
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   currentTrackRef.current = currentTrack;
@@ -350,6 +390,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           const res = await fetch(
             `/api/music/youtube?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}`
           );
+          if (res.status === 401) {
+            setIsPlaying(false);
+            setAuthGateOpen(true);
+            return;
+          }
           const data = (await res.json()) as {
             videoId?: string | null;
             candidateIds?: string[];
@@ -398,12 +443,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
 
     const target = queue[nextIdx];
-    setCurrentIndex(nextIdx);
     if (target) {
+      if (!checkGuestPlaybackAllowed(target.id)) return;
+      setCurrentIndex(nextIdx);
       void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
     }
-  }, [currentIndex, currentTrack, loadAndPlayTrack, queue, recordHistory, repeat, shuffle, youtubeMode]);
+  }, [checkGuestPlaybackAllowed, currentIndex, currentTrack, loadAndPlayTrack, queue, recordHistory, repeat, shuffle, youtubeMode]);
 
   nextTrackRef.current = nextTrack;
 
@@ -420,12 +466,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     const prevIdx = currentIndex > 0 ? currentIndex - 1 : queue.length - 1;
     const target = queue[prevIdx];
-    setCurrentIndex(prevIdx);
     if (target) {
+      if (!checkGuestPlaybackAllowed(target.id)) return;
+      setCurrentIndex(prevIdx);
       void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
     }
-  }, [currentIndex, currentTime, loadAndPlayTrack, queue, recordHistory, youtubeMode]);
+  }, [checkGuestPlaybackAllowed, currentIndex, currentTime, loadAndPlayTrack, queue, recordHistory, youtubeMode]);
 
   // Bind HTMLAudioElement listeners
   useEffect(() => {
@@ -516,6 +563,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[], sourceContext = "discover", startAtSec = 0) => {
+      if (!checkGuestPlaybackAllowed(track.id)) {
+        return;
+      }
       let targetQueue = queue;
       let targetIdx = queue.findIndex((t) => t.id === track.id);
 
@@ -537,7 +587,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       void loadAndPlayTrack(track, true);
       recordHistory(track, sourceContext);
     },
-    [loadAndPlayTrack, queue, recordHistory]
+    [checkGuestPlaybackAllowed, loadAndPlayTrack, queue, recordHistory]
   );
 
   const addToQueue = useCallback(
@@ -599,6 +649,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const togglePlay = useCallback(() => {
     if (!currentTrack) return;
+    if (!isPlaying && !checkGuestPlaybackAllowed(currentTrack.id)) return;
     if (youtubeMode && ytPlayerRef.current) {
       if (isPlaying) ytPlayerRef.current.pauseVideo();
       else ytPlayerRef.current.playVideo();
@@ -621,7 +672,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } else {
       void audio.play().catch(() => {});
     }
-  }, [currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
+  }, [checkGuestPlaybackAllowed, currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -757,6 +808,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         youtubeVideoId,
         youtubeMode,
         youtubeAvailable,
+        authGateOpen,
+        setAuthGateOpen,
         registerYtContainer,
         playTrack,
         addToQueue,

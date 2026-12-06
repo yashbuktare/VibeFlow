@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth/session";
 import { resolveYouTubeVideoId } from "@/lib/music/youtube";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+
+const TRIAL_COOKIE = "vf_yt_trial";
 
 export async function GET(req: NextRequest) {
   const ip = getClientIp(req);
@@ -15,6 +18,32 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "title and artist required" }, { status: 400 });
   }
 
+  const user = await getCurrentUser();
+  const trackKey = `${title}::${artist}`.toLowerCase().slice(0, 120);
+  const existingTrial = req.cookies.get(TRIAL_COOKIE)?.value;
+
+  if (!user && existingTrial && existingTrial !== trackKey) {
+    return NextResponse.json(
+      {
+        error: "Free 1-song preview used. Please sign in to continue listening.",
+        requiresAuth: true,
+      },
+      { status: 401 }
+    );
+  }
+
   const result = await resolveYouTubeVideoId(title, artist);
-  return NextResponse.json(result);
+  const res = NextResponse.json(result);
+
+  if (!user && !existingTrial && result.videoId) {
+    res.cookies.set(TRIAL_COOKIE, trackKey, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    });
+  }
+
+  return res;
 }

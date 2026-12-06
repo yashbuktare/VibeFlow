@@ -64,6 +64,8 @@ export function PersistentPlayer() {
     isQueueOpen,
     playbackNotice,
     youtubeMode,
+    authGateOpen,
+    setAuthGateOpen,
     registerYtContainer,
     togglePlay,
     nextTrack,
@@ -81,7 +83,7 @@ export function PersistentPlayer() {
     toggleYouTubeMode,
   } = usePlayer();
 
-  const { isSongFavorited, toggleFavoriteSong } = useAuth();
+  const { isSongFavorited, toggleFavoriteSong, googleOAuthEnabled } = useAuth();
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -138,8 +140,70 @@ export function PersistentPlayer() {
       ? "fixed z-[60] top-24 left-4 right-4 lg:left-[max(2rem,calc(50%-34rem))] lg:right-[51%] aspect-video max-h-[380px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
       : "fixed -bottom-64 -right-64 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-10 overflow-hidden";
 
+  const authGateModal = authGateOpen ? (
+    <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+      <div className="glass-panel rounded-3xl p-7 max-w-md w-full space-y-5 neon-glow relative">
+        <button
+          type="button"
+          onClick={() => setAuthGateOpen(false)}
+          className="absolute top-4 right-4 p-1.5 rounded-full bg-white/10 text-zinc-300 hover:text-white"
+          aria-label="Close sign in prompt"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        <div className="space-y-2 text-center">
+          <span className="inline-block px-3 py-1 rounded-full bg-purple-500/20 border border-purple-500/40 text-[11px] font-semibold text-purple-200">
+            1 Free Song Preview Used
+          </span>
+          <h3 className="text-2xl font-extrabold text-white">
+            Sign in to Keep Listening
+          </h3>
+          <p className="text-xs text-zinc-400">
+            Create a free account or sign in to stream unlimited full-length songs, save favorites,
+            and host live Party Rooms.
+          </p>
+        </div>
+
+        <Link
+          href="/auth"
+          onClick={() => setAuthGateOpen(false)}
+          className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-bold text-white flex items-center justify-center hover:opacity-95 transition"
+        >
+          Sign In with Email / Magic Link
+        </Link>
+
+        {googleOAuthEnabled && (
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            {[
+              { id: "google", label: "Google" },
+              { id: "apple", label: "Apple" },
+              { id: "twitter", label: "X / Twitter" },
+              { id: "github", label: "GitHub" },
+              { id: "discord", label: "Discord" },
+              { id: "spotify", label: "Spotify" },
+            ].map((p) => (
+              <a
+                key={p.id}
+                href={`/api/auth/oauth/${p.id}`}
+                className="py-2 px-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-medium text-zinc-200 text-center transition"
+              >
+                {p.label}
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null;
+
   if (!currentTrack) {
-    return <div ref={registerYtContainer} className={ytHostClass} aria-hidden="true" />;
+    return (
+      <>
+        <div ref={registerYtContainer} className={ytHostClass} aria-hidden="true" />
+        {authGateModal}
+      </>
+    );
   }
 
   const favorited = isSongFavorited(currentTrack.id);
@@ -149,6 +213,7 @@ export function PersistentPlayer() {
     <>
       {/* Persistent YouTube IFrame Player Host (never unmounted between Mini & Fullscreen) */}
       <div ref={registerYtContainer} className={ytHostClass} />
+      {authGateModal}
 
       {/* Full-Screen Expanded Player Modal */}
       <AnimatePresence>

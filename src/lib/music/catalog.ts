@@ -36,26 +36,28 @@ export interface SearchFilters {
   fullOnly?: boolean;
 }
 
-const PAGE_MODIFIERS = [
-  "",
-  "2024",
-  "romantic",
-  "party",
-  "2018",
-  "2010",
-  "2005",
-  "1995",
-  "remix",
-  "unplugged",
-  "classic",
-  "live",
+const ALL_ERA_SEEDS = [
+  "arijit singh",
+  "diljit dosanjh",
+  "anirudh ravichander",
+  "pritam bollywood",
+  "sanju rathod gulabi sadi",
+  "ajay atul marathi",
+  "devi sri prasad telugu",
+  "the weeknd dua lipa",
+  "kumar sanu 90s",
+  "kishore kumar rd burman",
+  "mohammed rafi lata mangeshkar",
+  "badshah karan aujla",
+  "sushin shyam malayalam",
+  "bts blackpink",
+  "bad bunny shakira",
 ];
 
 export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   const limit = Math.min(filters.limit || 24, 50);
   const offset = Math.max(0, filters.offset || 0);
   const pageIdx = Math.floor(offset / limit);
-  const modifier = PAGE_MODIFIERS[pageIdx % PAGE_MODIFIERS.length];
   const terms: string[] = [];
   const langMeta = filters.language
     ? LANGUAGES.find((l) => l.slug === filters.language)
@@ -63,11 +65,11 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
 
   if (filters.query?.trim()) terms.push(filters.query.trim());
   if (langMeta) {
-    const seedIdx = pageIdx % langMeta.searchSeeds.length;
+    const baseSeedIdx = pageIdx * 3;
     terms.push(
       filters.query?.trim()
         ? langMeta.name
-        : langMeta.searchSeeds[seedIdx] || langMeta.name
+        : langMeta.searchSeeds[baseSeedIdx % langMeta.searchSeeds.length] || langMeta.name
     );
   }
   if (filters.genre) {
@@ -82,13 +84,36 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
       terms.push(d.searchSeeds[pageIdx % d.searchSeeds.length]);
     }
   }
-  if (modifier && !filters.year) {
-    terms.push(modifier);
-  }
 
-  const searchTerm = terms.join(" ").trim() || "top bollywood pop hits 2025";
+  const defaultTerm =
+    ALL_ERA_SEEDS[pageIdx % ALL_ERA_SEEDS.length] || "top bollywood pop hits 2025";
+  const searchTerm = terms.join(" ").trim() || defaultTerm;
   const country = langMeta ? langMeta.countryCode.toUpperCase() : "IN";
-  const itunesOffset = pageIdx > 0 && langMeta ? 0 : offset;
+
+  // When a language has many seeds (e.g. Marathi has 15 seeds = 5 distinct pages),
+  // rotate through 3 fresh seeds per page before advancing iTunes offset!
+  const seedCount = langMeta?.searchSeeds.length || 1;
+  const cycleRound = Math.floor((pageIdx * 3) / seedCount);
+  const itunesOffset =
+    langMeta && !filters.query?.trim()
+      ? cycleRound * 20
+      : !filters.language && !filters.query?.trim() && !filters.decade && !filters.genre
+      ? Math.floor(pageIdx / ALL_ERA_SEEDS.length) * 20
+      : offset;
+
+  const seed2 =
+    langMeta && !filters.query?.trim()
+      ? langMeta.searchSeeds[(pageIdx * 3 + 1) % seedCount]
+      : !filters.language && !filters.query?.trim() && !filters.decade
+      ? ALL_ERA_SEEDS[(pageIdx + 1) % ALL_ERA_SEEDS.length]
+      : null;
+
+  const seed3 =
+    langMeta && !filters.query?.trim()
+      ? langMeta.searchSeeds[(pageIdx * 3 + 2) % seedCount]
+      : !filters.language && !filters.query?.trim() && !filters.decade
+      ? ALL_ERA_SEEDS[(pageIdx + 2) % ALL_ERA_SEEDS.length]
+      : null;
 
   const [itunesPrimary, itunesSecondarySeed, itunesTertiarySeed, spotifyTracks, audiusTracks] = await Promise.all([
     filters.fullOnly
@@ -99,27 +124,21 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
           offset: itunesOffset,
           languageHint: filters.language || undefined,
         }),
-    !filters.fullOnly && langMeta && langMeta.searchSeeds[1] && !filters.query?.trim()
-      ? searchItunesTracks(
-          `${langMeta.searchSeeds[(pageIdx + 1) % langMeta.searchSeeds.length]} ${modifier}`.trim(),
-          {
-            country,
-            limit: 20,
-            offset: pageIdx > 2 ? (pageIdx - 2) * 15 : 0,
-            languageHint: filters.language || undefined,
-          }
-        )
+    !filters.fullOnly && seed2
+      ? searchItunesTracks(seed2, {
+          country,
+          limit: 20,
+          offset: itunesOffset,
+          languageHint: filters.language || undefined,
+        })
       : Promise.resolve([]),
-    !filters.fullOnly && langMeta && langMeta.searchSeeds[2] && !filters.query?.trim()
-      ? searchItunesTracks(
-          `${langMeta.searchSeeds[(pageIdx + 2) % langMeta.searchSeeds.length]} ${modifier}`.trim(),
-          {
-            country,
-            limit: 20,
-            offset: pageIdx > 2 ? (pageIdx - 2) * 15 : 0,
-            languageHint: filters.language || undefined,
-          }
-        )
+    !filters.fullOnly && seed3
+      ? searchItunesTracks(seed3, {
+          country,
+          limit: 20,
+          offset: itunesOffset,
+          languageHint: filters.language || undefined,
+        })
       : Promise.resolve([]),
     filters.fullOnly ? Promise.resolve([]) : searchSpotifyTracks(searchTerm, 12),
     filters.fullOnly || !filters.language || filters.language === "english" || filters.language === "hindi"
@@ -276,6 +295,15 @@ export async function getHomeCollections(): Promise<HomeSection[]> {
       badge: "1930s–1989",
       href: "/discover?decade=1970-1979",
       queries: ["kishore kumar rd burman", "mohammed rafi lata mangeshkar", "mukesh kl saigal bappi lahiri"],
+      country: "IN",
+    },
+    {
+      id: "marathi-hits",
+      title: "Marathi Hits & Classics (1950s–2026)",
+      subtitle: "From Gulabi Sadi & Sairat to Natarang, Katyar & Sudhir Phadke classics",
+      badge: "MARATHI",
+      href: "/discover?language=marathi",
+      queries: ["sanju rathod gulabi sadi", "sairat zingaat", "swapnil bandodkar bela shende"],
       country: "IN",
     },
     {

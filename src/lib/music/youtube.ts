@@ -1,33 +1,43 @@
 import { env, isYouTubeConfigured } from "@/lib/env";
 import { db } from "@/lib/db/repository";
 
-const youtubeCache = new Map<string, string | null>();
+const youtubeCache = new Map<string, string[]>();
 
 export async function resolveYouTubeVideoId(
   title: string,
   artist: string
-): Promise<{ videoId: string | null; configured: boolean; embedUrl: string | null }> {
+): Promise<{
+  videoId: string | null;
+  candidateIds: string[];
+  configured: boolean;
+  embedUrl: string | null;
+}> {
   if (!isYouTubeConfigured()) {
-    return { videoId: null, configured: false, embedUrl: null };
+    return { videoId: null, candidateIds: [], configured: false, embedUrl: null };
   }
 
   const cacheKey = `${title}::${artist}`.toLowerCase();
   if (youtubeCache.has(cacheKey)) {
-    const cached = youtubeCache.get(cacheKey) || null;
+    const cached = youtubeCache.get(cacheKey) || [];
+    const first = cached[0] || null;
     return {
-      videoId: cached,
+      videoId: first,
+      candidateIds: cached,
       configured: true,
-      embedUrl: cached ? `https://www.youtube.com/embed/${cached}` : null,
+      embedUrl: first ? `https://www.youtube.com/embed/${first}` : null,
     };
   }
 
+  const cleanTitle = title.replace(/\(From\s+"[^"]+"\)/gi, "").trim();
+  const cleanArtist = artist.split(",")[0].split("&")[0].trim();
+
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
   url.searchParams.set("part", "snippet");
-  url.searchParams.set("q", `${title} ${artist} official audio`);
+  url.searchParams.set("q", `${cleanTitle} ${cleanArtist} audio song`);
   url.searchParams.set("type", "video");
   url.searchParams.set("videoCategoryId", "10");
   url.searchParams.set("videoEmbeddable", "true");
-  url.searchParams.set("maxResults", "1");
+  url.searchParams.set("maxResults", "3");
   url.searchParams.set("key", env.youtubeApiKey);
 
   const startedAt = Date.now();
@@ -40,19 +50,25 @@ export async function resolveYouTubeVideoId(
       latencyMs: Date.now() - startedAt,
     });
     if (!res.ok) {
-      return { videoId: null, configured: true, embedUrl: null };
+      return { videoId: null, candidateIds: [], configured: true, embedUrl: null };
     }
     const data = (await res.json()) as {
       items?: Array<{ id?: { videoId?: string } }>;
     };
-    const videoId = data.items?.[0]?.id?.videoId || null;
-    youtubeCache.set(cacheKey, videoId);
+    const candidateIds = (data.items || [])
+      .map((i) => i.id?.videoId)
+      .filter((id): id is string => Boolean(id));
+    const videoId = candidateIds[0] || null;
+    if (candidateIds.length > 0) {
+      youtubeCache.set(cacheKey, candidateIds);
+    }
     return {
       videoId,
+      candidateIds,
       configured: true,
       embedUrl: videoId ? `https://www.youtube.com/embed/${videoId}` : null,
     };
   } catch {
-    return { videoId: null, configured: true, embedUrl: null };
+    return { videoId: null, candidateIds: [], configured: true, embedUrl: null };
   }
 }

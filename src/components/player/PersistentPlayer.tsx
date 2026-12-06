@@ -49,8 +49,8 @@ export function PersistentPlayer() {
     isExpanded,
     isQueueOpen,
     playbackNotice,
-    youtubeVideoId,
     youtubeMode,
+    registerYtContainer,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -100,13 +100,24 @@ export function PersistentPlayer() {
     };
   }, [currentTrack, isExpanded, activeTab]);
 
-  if (!currentTrack) return null;
+  const ytHostClass = youtubeMode
+    ? isExpanded
+      ? "fixed z-[60] top-24 left-4 right-4 lg:left-[max(2rem,calc(50%-34rem))] lg:right-[51%] aspect-video max-h-[380px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
+      : "fixed bottom-24 right-4 z-30 w-44 sm:w-52 aspect-video rounded-2xl overflow-hidden border border-purple-500/40 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
+    : "fixed -left-[9999px] top-0 w-10 h-10 opacity-0 pointer-events-none overflow-hidden";
+
+  if (!currentTrack) {
+    return <div ref={registerYtContainer} className={ytHostClass} aria-hidden="true" />;
+  }
 
   const favorited = isSongFavorited(currentTrack.id);
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
     <>
+      {/* Persistent YouTube IFrame Player Host (never unmounted between Mini & Fullscreen) */}
+      <div ref={registerYtContainer} className={ytHostClass} />
+
       {/* Full-Screen Expanded Player Modal */}
       <AnimatePresence>
         {isExpanded && (
@@ -187,15 +198,9 @@ export function PersistentPlayer() {
               <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 {/* Left Artwork / Video */}
                 <div className="lg:col-span-6 flex flex-col items-center">
-                  {youtubeMode && youtubeVideoId ? (
-                    <div className="w-full aspect-video rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black">
-                      <iframe
-                        src={`https://www.youtube.com/embed/${youtubeVideoId}?autoplay=1&rel=0`}
-                        title={currentTrack.title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        className="w-full h-full"
-                      />
+                  {youtubeMode ? (
+                    <div className="w-full aspect-video max-h-[380px] rounded-2xl border border-white/10 bg-black/40 flex items-center justify-center text-xs text-zinc-500">
+                      Playing Full Official Track...
                     </div>
                   ) : (
                     <motion.div
@@ -276,7 +281,9 @@ export function PersistentPlayer() {
                           <span>{formatTime(currentTime)}</span>
                           <span>
                             {formatTime(duration)} (
-                            {currentTrack.isFullTrack
+                            {youtubeMode
+                              ? "Full Track (YouTube)"
+                              : currentTrack.isFullTrack
                               ? "Full Track"
                               : currentTrack.previewUrl
                               ? "30s Licensed Preview"

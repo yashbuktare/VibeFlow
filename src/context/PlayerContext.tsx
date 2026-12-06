@@ -12,6 +12,45 @@ import type { Track } from "@/types/music";
 
 export type RepeatMode = "off" | "all" | "one";
 
+interface YTPlayerInstance {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  stopVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  setVolume: (volume: number) => void;
+  mute: () => void;
+  unMute: () => void;
+  loadVideoById: (videoId: string) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  destroy: () => void;
+}
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        el: HTMLElement | string,
+        opts: {
+          videoId?: string;
+          playerVars?: Record<string, string | number>;
+          events?: {
+            onReady?: (e: { target: YTPlayerInstance }) => void;
+            onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+            onError?: (e: { data: number }) => void;
+          };
+        }
+      ) => YTPlayerInstance;
+      PlayerState?: {
+        ENDED: number;
+        PLAYING: number;
+        PAUSED: number;
+      };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
 interface PlayerContextValue {
   currentTrack: Track | null;
   queue: Track[];
@@ -28,6 +67,8 @@ interface PlayerContextValue {
   playbackNotice: string | null;
   youtubeVideoId: string | null;
   youtubeMode: boolean;
+  youtubeAvailable: boolean;
+  registerYtContainer: (el: HTMLDivElement | null) => void;
   playTrack: (track: Track, newQueue?: Track[], sourceContext?: string) => void;
   addToQueue: (track: Track) => void;
   removeFromQueue: (index: number) => void;
@@ -49,8 +90,34 @@ const STORAGE_KEY = "vibeflow_player_queue_v1";
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
+function loadYouTubeIframeApi(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (window.YT?.Player) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (prevReady) prevReady();
+      resolve();
+    };
+    if (!existing) {
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(tag);
+    }
+  });
+}
+
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ytContainerRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytCandidatesRef = useRef<string[]>([]);
+  const ytCandidateIdxRef = useRef<number>(0);
+  const nextTrackRef = useRef<() => void>(() => {});
+  const currentTrackRef = useRef<Track | null>(null);
+
   const [queue, setQueue] = useState<Track[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -65,8 +132,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   const [youtubeVideoId, setYoutubeVideoId] = useState<string | null>(null);
   const [youtubeMode, setYoutubeMode] = useState(false);
+  const [youtubeAvailable, setYoutubeAvailable] = useState(false);
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
+  currentTrackRef.current = currentTrack;
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((d) => setYoutubeAvailable(Boolean(d?.integrations?.youtube)))
+      .catch(() => {});
+  }, []);
 
   // Hydrate persisted queue
   useEffect(() => {
@@ -109,53 +185,187 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
   }, []);
 
-  const loadAndPlayAudio = useCallback(async (track: Track, autoPlay: boolean) => {
-    const audio = audioRef.current;
-    if (!audio) return;
+  const playHtmlAudioFallback = useCallback(
+    async (track: Track, autoPlay: boolean) => {
+      const audio = audioRef.current;
+      if (!audio) return;
 
-    setYoutubeVideoId(null);
-    setYoutubeMode(false);
-    setPlaybackNotice(null);
-    setCurrentTime(0);
-
-    if (track.previewUrl) {
-      audio.src = track.previewUrl;
-      audio.volume = isMuted ? 0 : volume;
-      if (autoPlay) {
+      setYoutubeMode(false);
+      setYoutubeVideoId(null);
+      if (ytPlayerRef.current) {
         try {
-          await audio.play();
-          setIsPlaying(true);
-        } catch (err) {
-          setIsPlaying(false);
-          setPlaybackNotice("Click Play to start audio (browser autoplay policy).");
-          void fetch("/api/telemetry/playback-error", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              songExternalId: track.externalId,
-              provider: track.provider,
-              errorMessage: err instanceof Error ? err.message : "Autoplay blocked",
-            }),
-          }).catch(() => {});
+          ytPlayerRef.current.pauseVideo();
+        } catch {
+          // ignore
         }
       }
-    } else {
-      audio.removeAttribute("src");
-      setIsPlaying(false);
-      setPlaybackNotice(
-        "Direct 30s audio preview unavailable for this track. Open official provider link or enable YouTube API."
-      );
-    }
-  }, [isMuted, volume]);
+
+      if (track.previewUrl) {
+        audio.src = track.previewUrl;
+        audio.volume = isMuted ? 0 : volume;
+        if (autoPlay) {
+          try {
+            await audio.play();
+            setIsPlaying(true);
+          } catch (err) {
+            setIsPlaying(false);
+            setPlaybackNotice("Click Play to start audio (browser autoplay policy).");
+            void fetch("/api/telemetry/playback-error", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                songExternalId: track.externalId,
+                provider: track.provider,
+                errorMessage: err instanceof Error ? err.message : "Autoplay blocked",
+              }),
+            }).catch(() => {});
+          }
+        }
+      } else {
+        audio.removeAttribute("src");
+        setIsPlaying(false);
+        setPlaybackNotice("Direct audio preview unavailable — use YT Music or Source link.");
+      }
+    },
+    [isMuted, volume]
+  );
+
+  const startYouTubeVideo = useCallback(
+    async (videoId: string, candidateIds: string[], track: Track) => {
+      await loadYouTubeIframeApi();
+      const host = ytContainerRef.current;
+      if (!host || !window.YT?.Player) {
+        await playHtmlAudioFallback(track, true);
+        return;
+      }
+
+      audioRef.current?.pause();
+      ytCandidatesRef.current = candidateIds.length ? candidateIds : [videoId];
+      ytCandidateIdxRef.current = 0;
+      setYoutubeVideoId(videoId);
+      setYoutubeMode(true);
+      setCurrentTime(0);
+
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.loadVideoById(videoId);
+          ytPlayerRef.current.setVolume(isMuted ? 0 : Math.round(volume * 100));
+          ytPlayerRef.current.playVideo();
+          return;
+        } catch {
+          try {
+            ytPlayerRef.current.destroy();
+          } catch {
+            // ignore
+          }
+          ytPlayerRef.current = null;
+        }
+      }
+
+      host.innerHTML = "";
+      const inner = document.createElement("div");
+      host.appendChild(inner);
+
+      ytPlayerRef.current = new window.YT.Player(inner, {
+        videoId,
+        playerVars: {
+          autoplay: 1,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+        },
+        events: {
+          onReady: (e) => {
+            e.target.setVolume(isMuted ? 0 : Math.round(volume * 100));
+            e.target.playVideo();
+            const d = e.target.getDuration();
+            if (Number.isFinite(d) && d > 0) setDuration(d);
+          },
+          onStateChange: (e) => {
+            const PS = window.YT?.PlayerState;
+            if (!PS) return;
+            if (e.data === PS.PLAYING) {
+              setIsPlaying(true);
+              const d = e.target.getDuration();
+              if (Number.isFinite(d) && d > 0) setDuration(d);
+            } else if (e.data === PS.PAUSED) {
+              setIsPlaying(false);
+            } else if (e.data === PS.ENDED) {
+              nextTrackRef.current();
+            }
+          },
+          onError: () => {
+            const nextCandIdx = ytCandidateIdxRef.current + 1;
+            const cands = ytCandidatesRef.current;
+            if (nextCandIdx < cands.length) {
+              ytCandidateIdxRef.current = nextCandIdx;
+              const nextVid = cands[nextCandIdx];
+              setYoutubeVideoId(nextVid);
+              try {
+                ytPlayerRef.current?.loadVideoById(nextVid);
+              } catch {
+                if (currentTrackRef.current) {
+                  void playHtmlAudioFallback(currentTrackRef.current, true);
+                }
+              }
+            } else if (currentTrackRef.current) {
+              setPlaybackNotice("YouTube embed restricted by label — playing preview.");
+              void playHtmlAudioFallback(currentTrackRef.current, true);
+            }
+          },
+        },
+      });
+    },
+    [isMuted, playHtmlAudioFallback, volume]
+  );
+
+  const loadAndPlayTrack = useCallback(
+    async (track: Track, autoPlay: boolean) => {
+      setPlaybackNotice(null);
+      setCurrentTime(0);
+
+      // Audius full-length MP3s play natively in <audio>
+      if (track.isFullTrack || !autoPlay) {
+        await playHtmlAudioFallback(track, autoPlay);
+        return;
+      }
+
+      // If YouTube Data API v3 is configured, automatically play full-length official track
+      if (youtubeAvailable) {
+        try {
+          const res = await fetch(
+            `/api/music/youtube?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}`
+          );
+          const data = (await res.json()) as {
+            videoId?: string | null;
+            candidateIds?: string[];
+            configured?: boolean;
+          };
+          if (data.videoId) {
+            await startYouTubeVideo(data.videoId, data.candidateIds || [data.videoId], track);
+            return;
+          }
+        } catch {
+          // Fall back to audio preview cleanly
+        }
+      }
+
+      await playHtmlAudioFallback(track, autoPlay);
+    },
+    [playHtmlAudioFallback, startYouTubeVideo, youtubeAvailable]
+  );
 
   const nextTrack = useCallback(() => {
     if (queue.length === 0) return;
     if (repeat === "one" && currentTrack) {
-      if (audioRef.current) {
+      if (youtubeMode && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(0, true);
+        ytPlayerRef.current.playVideo();
+      } else if (audioRef.current) {
         audioRef.current.currentTime = 0;
         void audioRef.current.play().catch(() => {});
-        setIsPlaying(true);
       }
+      setIsPlaying(true);
       return;
     }
 
@@ -176,25 +386,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const target = queue[nextIdx];
     setCurrentIndex(nextIdx);
     if (target) {
-      void loadAndPlayAudio(target, true);
+      void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
     }
-  }, [currentIndex, currentTrack, loadAndPlayAudio, queue, recordHistory, repeat, shuffle]);
+  }, [currentIndex, currentTrack, loadAndPlayTrack, queue, recordHistory, repeat, shuffle, youtubeMode]);
+
+  nextTrackRef.current = nextTrack;
 
   const prevTrack = useCallback(() => {
     if (queue.length === 0) return;
-    if (audioRef.current && audioRef.current.currentTime > 4) {
-      audioRef.current.currentTime = 0;
+    if (currentTime > 4) {
+      if (youtubeMode && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(0, true);
+      } else if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+      }
+      setCurrentTime(0);
       return;
     }
     const prevIdx = currentIndex > 0 ? currentIndex - 1 : queue.length - 1;
     const target = queue[prevIdx];
     setCurrentIndex(prevIdx);
     if (target) {
-      void loadAndPlayAudio(target, true);
+      void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
     }
-  }, [currentIndex, loadAndPlayAudio, queue, recordHistory]);
+  }, [currentIndex, currentTime, loadAndPlayTrack, queue, recordHistory, youtubeMode]);
 
   // Bind HTMLAudioElement listeners
   useEffect(() => {
@@ -238,6 +455,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return () => audio.removeEventListener("ended", onEnded);
   }, [nextTrack]);
 
+  // Poll YouTube player progress smoothly
+  useEffect(() => {
+    if (!youtubeMode || !isPlaying) return;
+    const timer = setInterval(() => {
+      const yt = ytPlayerRef.current;
+      if (!yt) return;
+      try {
+        const t = yt.getCurrentTime();
+        const d = yt.getDuration();
+        if (Number.isFinite(t)) setCurrentTime(t);
+        if (Number.isFinite(d) && d > 0) setDuration(d);
+      } catch {
+        // ignore
+      }
+    }, 450);
+    return () => clearInterval(timer);
+  }, [youtubeMode, isPlaying]);
+
   useEffect(() => {
     if (!playbackNotice) return;
     const t = setTimeout(() => setPlaybackNotice(null), 3500);
@@ -248,7 +483,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (audioRef.current) {
       audioRef.current.volume = isMuted ? 0 : volume;
     }
+    if (ytPlayerRef.current) {
+      try {
+        if (isMuted) ytPlayerRef.current.mute();
+        else {
+          ytPlayerRef.current.unMute();
+          ytPlayerRef.current.setVolume(Math.round(volume * 100));
+        }
+      } catch {
+        // ignore
+      }
+    }
   }, [volume, isMuted]);
+
+  const registerYtContainer = useCallback((el: HTMLDivElement | null) => {
+    ytContainerRef.current = el;
+  }, []);
 
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[], sourceContext = "discover") => {
@@ -269,10 +519,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       setQueue(targetQueue);
       setCurrentIndex(targetIdx);
-      void loadAndPlayAudio(track, true);
+      void loadAndPlayTrack(track, true);
       recordHistory(track, sourceContext);
     },
-    [loadAndPlayAudio, queue, recordHistory]
+    [loadAndPlayTrack, queue, recordHistory]
   );
 
   const addToQueue = useCallback(
@@ -285,13 +535,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const next = [...prev, track];
         if (currentIndex === -1 || prev.length === 0) {
           setCurrentIndex(0);
-          void loadAndPlayAudio(track, false);
+          void playHtmlAudioFallback(track, false);
         }
         setPlaybackNotice(`Added "${track.title}" to queue`);
         return next;
       });
     },
-    [currentIndex, loadAndPlayAudio]
+    [currentIndex, playHtmlAudioFallback]
   );
 
   const removeFromQueue = useCallback(
@@ -304,31 +554,51 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           if (updated.length === 0) {
             setCurrentIndex(-1);
             audioRef.current?.pause();
+            ytPlayerRef.current?.pauseVideo();
             setIsPlaying(false);
           } else {
             const nextIdx = Math.min(index, updated.length - 1);
             setCurrentIndex(nextIdx);
-            void loadAndPlayAudio(updated[nextIdx], isPlaying);
+            void loadAndPlayTrack(updated[nextIdx], isPlaying);
           }
         }
         return updated;
       });
     },
-    [currentIndex, isPlaying, loadAndPlayAudio]
+    [currentIndex, isPlaying, loadAndPlayTrack]
   );
 
   const clearQueue = useCallback(() => {
     audioRef.current?.pause();
+    try {
+      ytPlayerRef.current?.stopVideo();
+    } catch {
+      // ignore
+    }
     setQueue([]);
     setCurrentIndex(-1);
     setIsPlaying(false);
+    setYoutubeMode(false);
+    setYoutubeVideoId(null);
   }, []);
 
   const togglePlay = useCallback(() => {
+    if (!currentTrack) return;
+    if (youtubeMode && ytPlayerRef.current) {
+      if (isPlaying) ytPlayerRef.current.pauseVideo();
+      else ytPlayerRef.current.playVideo();
+      return;
+    }
+
+    if (youtubeAvailable && !currentTrack.isFullTrack && !isPlaying && !audioRef.current?.currentTime) {
+      void loadAndPlayTrack(currentTrack, true);
+      return;
+    }
+
     const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
-    if (!currentTrack.previewUrl && !youtubeMode) {
-      setPlaybackNotice("No direct audio preview — try Official Video or external link.");
+    if (!audio) return;
+    if (!currentTrack.previewUrl) {
+      setPlaybackNotice("No direct audio preview — use YT Music or Full Video.");
       return;
     }
     if (isPlaying) {
@@ -336,14 +606,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } else {
       void audio.play().catch(() => {});
     }
-  }, [currentTrack, isPlaying, youtubeMode]);
+  }, [currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
 
-  const seekTo = useCallback((seconds: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.currentTime = seconds;
-    setCurrentTime(seconds);
-  }, []);
+  const seekTo = useCallback(
+    (seconds: number) => {
+      if (youtubeMode && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(seconds, true);
+        setCurrentTime(seconds);
+        return;
+      }
+      const audio = audioRef.current;
+      if (!audio) return;
+      audio.currentTime = seconds;
+      setCurrentTime(seconds);
+    },
+    [youtubeMode]
+  );
 
   const setVolume = useCallback((vol: number) => {
     setVolumeState(Math.max(0, Math.min(1, vol)));
@@ -360,7 +638,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const toggleYouTubeMode = useCallback(async () => {
     if (!currentTrack) return;
     if (youtubeMode) {
-      setYoutubeMode(false);
+      await playHtmlAudioFallback(currentTrack, true);
       return;
     }
     try {
@@ -369,15 +647,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       );
       const data = await res.json();
       if (data.videoId) {
-        audioRef.current?.pause();
-        setIsPlaying(false);
-        setYoutubeVideoId(data.videoId);
-        setYoutubeMode(true);
-        setExpanded(true);
-        setPlaybackNotice(null);
+        await startYouTubeVideo(data.videoId, data.candidateIds || [data.videoId], currentTrack);
       } else if (!data.configured) {
         setPlaybackNotice(
-          "YouTube full-video embed requires YOUTUBE_API_KEY in .env. Playing official 30s preview."
+          "YouTube full-track playback requires YOUTUBE_API_KEY in .env.local."
         );
       } else {
         setPlaybackNotice("No embeddable YouTube video found for this track.");
@@ -385,7 +658,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } catch {
       setPlaybackNotice("Could not reach YouTube resolver.");
     }
-  }, [currentTrack, youtubeMode]);
+  }, [currentTrack, playHtmlAudioFallback, startYouTubeVideo, youtubeMode]);
 
   return (
     <PlayerContext.Provider
@@ -405,6 +678,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         playbackNotice,
         youtubeVideoId,
         youtubeMode,
+        youtubeAvailable,
+        registerYtContainer,
         playTrack,
         addToQueue,
         removeFromQueue,

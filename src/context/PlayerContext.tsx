@@ -126,8 +126,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const ytCandidatesRef = useRef<string[]>([]);
   const ytCandidateIdxRef = useRef<number>(0);
   const pendingStartSecRef = useRef<number>(0);
+  const lastSavedTimeRef = useRef<number>(0);
+  const currentTimeRef = useRef<number>(0);
+  const durationRef = useRef<number>(30);
   const nextTrackRef = useRef<() => void>(() => {});
   const currentTrackRef = useRef<Track | null>(null);
+
+  const [hydrated, setHydrated] = useState(false);
 
   const [queue, setQueue] = useState<Track[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
@@ -183,6 +188,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
   currentTrackRef.current = currentTrack;
+  currentTimeRef.current = currentTime;
+  durationRef.current = duration;
 
   useEffect(() => {
     fetch("/api/health")
@@ -191,38 +198,136 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, []);
 
-  // Hydrate persisted queue
+  const persistPlayerSnapshot = useCallback(
+    (overrideTime?: number) => {
+      if (!hydrated) return;
+      try {
+        const timeToSave =
+          typeof overrideTime === "number" ? overrideTime : currentTimeRef.current;
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify({
+            queue: queue.slice(0, 60),
+            currentIndex,
+            volume,
+            currentTime: Number.isFinite(timeToSave) ? timeToSave : 0,
+            duration: Number.isFinite(durationRef.current) ? durationRef.current : 30,
+            youtubeVideoId,
+          })
+        );
+        lastSavedTimeRef.current = Date.now();
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    [currentIndex, hydrated, queue, volume, youtubeVideoId]
+  );
+
+  // Hydrate persisted queue, track, and exact playback position
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as { queue?: Track[]; currentIndex?: number; volume?: number };
+        const parsed = JSON.parse(raw) as {
+          queue?: Track[];
+          currentIndex?: number;
+          volume?: number;
+          currentTime?: number;
+          duration?: number;
+          youtubeVideoId?: string | null;
+        };
         if (Array.isArray(parsed.queue) && parsed.queue.length > 0) {
-          setQueue(parsed.queue);
-          setCurrentIndex(
-            typeof parsed.currentIndex === "number" && parsed.currentIndex < parsed.queue.length
+          const validIdx =
+            typeof parsed.currentIndex === "number" &&
+            parsed.currentIndex >= 0 &&
+            parsed.currentIndex < parsed.queue.length
               ? parsed.currentIndex
-              : 0
-          );
+              : 0;
+          const resumedTrack = parsed.queue[validIdx];
+          setQueue(parsed.queue);
+          setCurrentIndex(validIdx);
+
+          const savedDuration =
+            typeof parsed.duration === "number" && parsed.duration > 0
+              ? parsed.duration
+              : resumedTrack?.durationMs
+              ? Math.round(resumedTrack.durationMs / 1000)
+              : 30;
+          setDuration(savedDuration);
+
+          if (typeof parsed.currentTime === "number" && parsed.currentTime > 0) {
+            const clampedTime = Math.min(parsed.currentTime, savedDuration);
+            setCurrentTime(clampedTime);
+            pendingStartSecRef.current = clampedTime;
+          }
+          if (parsed.youtubeVideoId) {
+            setYoutubeVideoId(parsed.youtubeVideoId);
+          }
         }
         if (typeof parsed.volume === "number") setVolumeState(parsed.volume);
       }
     } catch {
       // Ignore storage errors
+    } finally {
+      setHydrated(true);
     }
   }, []);
 
-  // Persist queue & volume
+  // Cross-device fallback: when logged in with no local queue, load most recent track from history
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ queue: queue.slice(0, 60), currentIndex, volume })
-      );
-    } catch {
-      // Ignore
+    if (!user || !hydrated || queue.length > 0) return;
+    let cancelled = false;
+    fetch("/api/library/history")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { history?: Array<{ track?: Track }> } | null) => {
+        if (cancelled || !data?.history?.length) return;
+        const tracks = data.history
+          .map((h) => h.track)
+          .filter((t): t is Track => Boolean(t?.id));
+        if (tracks.length > 0) {
+          setQueue((prev) => (prev.length > 0 ? prev : tracks));
+          setCurrentIndex((prev) => (prev >= 0 ? prev : 0));
+          if (tracks[0].durationMs) setDuration(Math.round(tracks[0].durationMs / 1000));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, user, queue.length]);
+
+  // Persist queue, index, volume, duration immediately
+  useEffect(() => {
+    persistPlayerSnapshot();
+  }, [persistPlayerSnapshot, duration]);
+
+  // Persist playback position every ~1.5s while playing and immediately on pause
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!isPlaying) {
+      persistPlayerSnapshot(currentTime);
+      return;
     }
-  }, [queue, currentIndex, volume]);
+    if (Date.now() - lastSavedTimeRef.current >= 1500) {
+      persistPlayerSnapshot(currentTime);
+    }
+  }, [currentTime, hydrated, isPlaying, persistPlayerSnapshot]);
+
+  // Ensure exact timestamp is flushed before leaving/closing/hiding the tab
+  useEffect(() => {
+    const flush = () => persistPlayerSnapshot(currentTimeRef.current);
+    const onVisChange = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisChange);
+    };
+  }, [persistPlayerSnapshot]);
 
   const recordHistory = useCallback((track: Track, sourceContext = "player") => {
     void fetch("/api/library/history", {
@@ -248,8 +353,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (track.previewUrl) {
+        const resumeAt = pendingStartSecRef.current > 0 ? pendingStartSecRef.current : 0;
+        pendingStartSecRef.current = 0;
+
         audio.src = track.previewUrl;
         audio.volume = isMuted ? 0 : volume;
+        if (resumeAt > 0) {
+          const applySeek = () => {
+            try {
+              const target =
+                Number.isFinite(audio.duration) && audio.duration > 0
+                  ? Math.min(resumeAt, Math.max(0, audio.duration - 0.5))
+                  : resumeAt;
+              audio.currentTime = target;
+              setCurrentTime(target);
+            } catch {
+              // ignore
+            }
+          };
+          if (audio.readyState >= 1) {
+            applySeek();
+          } else {
+            audio.addEventListener("loadedmetadata", applySeek, { once: true });
+          }
+        }
         if (autoPlay) {
           try {
             await audio.play();
@@ -291,7 +418,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       ytCandidateIdxRef.current = 0;
       setYoutubeVideoId(videoId);
       setYoutubeMode(true);
-      setCurrentTime(0);
+      if (pendingStartSecRef.current > 0) {
+        setCurrentTime(pendingStartSecRef.current);
+      } else {
+        setCurrentTime(0);
+      }
 
       if (ytPlayerRef.current) {
         try {
@@ -381,7 +512,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const loadAndPlayTrack = useCallback(
     async (track: Track, autoPlay: boolean) => {
       setPlaybackNotice(null);
-      setCurrentTime(0);
+      setCurrentTime(pendingStartSecRef.current > 0 ? pendingStartSecRef.current : 0);
 
       // Audius full-length MP3s play natively in <audio>
       if (track.isFullTrack || !autoPlay) {
@@ -451,6 +582,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const target = queue[nextIdx];
     if (target) {
       if (!checkGuestPlaybackAllowed(target.id)) return;
+      pendingStartSecRef.current = 0;
       setCurrentIndex(nextIdx);
       void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
@@ -474,6 +606,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const target = queue[prevIdx];
     if (target) {
       if (!checkGuestPlaybackAllowed(target.id)) return;
+      pendingStartSecRef.current = 0;
       setCurrentIndex(prevIdx);
       void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
@@ -652,8 +785,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
+    pendingStartSecRef.current = 0;
     setQueue([]);
     setCurrentIndex(-1);
+    setCurrentTime(0);
     setIsPlaying(false);
     setYoutubeMode(false);
     setYoutubeVideoId(null);
@@ -668,12 +803,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (youtubeAvailable && !currentTrack.isFullTrack && !isPlaying && !audioRef.current?.currentTime) {
+    const audio = audioRef.current;
+    // After page reload / re-login, hydrated tracks have no active stream loaded yet; resume from saved time
+    if (!isPlaying && (!audio?.src || (youtubeAvailable && !currentTrack.isFullTrack && !audio?.currentTime))) {
+      if (currentTime > 0 && pendingStartSecRef.current === 0) {
+        pendingStartSecRef.current = currentTime;
+      }
       void loadAndPlayTrack(currentTrack, true);
       return;
     }
 
-    const audio = audioRef.current;
     if (!audio) return;
     if (!currentTrack.previewUrl) {
       setPlaybackNotice("No direct audio preview — use YT Music or Full Video.");
@@ -684,21 +823,26 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } else {
       void audio.play().catch(() => {});
     }
-  }, [checkGuestPlaybackAllowed, currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
+  }, [checkGuestPlaybackAllowed, currentTime, currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
 
   const seekTo = useCallback(
     (seconds: number) => {
       if (youtubeMode && ytPlayerRef.current) {
         ytPlayerRef.current.seekTo(seconds, true);
         setCurrentTime(seconds);
+        persistPlayerSnapshot(seconds);
         return;
       }
       const audio = audioRef.current;
-      if (!audio) return;
-      audio.currentTime = seconds;
+      if (audio?.src) {
+        audio.currentTime = seconds;
+      } else {
+        pendingStartSecRef.current = seconds;
+      }
       setCurrentTime(seconds);
+      persistPlayerSnapshot(seconds);
     },
-    [youtubeMode]
+    [persistPlayerSnapshot, youtubeMode]
   );
 
   const setVolume = useCallback((vol: number) => {

@@ -714,12 +714,19 @@ export function PersistentPlayer() {
               >
                 {currentTrack.title}
               </button>
-              <Link
-                href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
-                className="block text-xs text-zinc-400 truncate hover:text-white"
-              >
-                {currentTrack.artistName}
-              </Link>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Link
+                  href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
+                  className="block text-xs text-zinc-400 truncate hover:text-white"
+                >
+                  {currentTrack.artistName}
+                </Link>
+                {currentTime > 0 && (
+                  <span className="md:hidden text-[10px] font-mono text-purple-300/90 shrink-0">
+                    · {formatTime(currentTime)}/{formatTime(duration)}
+                  </span>
+                )}
+              </div>
             </div>
             <button
               onClick={() => void toggleFavoriteSong(currentTrack)}

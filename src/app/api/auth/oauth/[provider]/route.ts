@@ -50,6 +50,7 @@ export async function GET(
     provider,
     options: {
       redirectTo: `${origin}/auth/callback`,
+      queryParams: provider === "google" ? { prompt: "select_account" } : undefined,
     },
   });
 

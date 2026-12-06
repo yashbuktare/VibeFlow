@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Disc3, Eye, EyeOff, Lock, Mail, Sparkles, User, Wand2 } from "lucide-react";
+import { ArrowLeft, Disc3, Eye, EyeOff, Lock, Mail, Sparkles, User, Wand2, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { getActiveOAuthProviders } from "@/lib/auth/oauthProviders";
 import { OAuthBrandButton } from "@/components/auth/OAuthBrandButton";
@@ -25,9 +25,21 @@ function AuthContent() {
   useEffect(() => {
     const errParam = searchParams.get("error");
     if (errParam) {
-      setError(errParam);
+      if (errParam.toLowerCase().includes("access_denied")) {
+        setError("Sign-in was cancelled. Select another account or go back.");
+      } else {
+        setError(errParam);
+      }
     }
   }, [searchParams]);
+
+  const handleGoBack = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/");
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,6 +115,32 @@ function AuthContent() {
   return (
     <div className="min-h-[calc(100vh-5rem)] flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-[440px] rounded-[2rem] bg-[#121218]/95 border border-white/10 p-7 sm:p-9 space-y-6 shadow-2xl shadow-black/70">
+        {/* Top Back Navigation */}
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleGoBack}
+            aria-label="Go back"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-zinc-200 transition"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back
+          </button>
+          {error && (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setEmail("");
+                setPassword("");
+              }}
+              className="text-xs font-semibold text-[#1ED760] hover:underline"
+            >
+              Use different account
+            </button>
+          )}
+        </div>
+
         {/* Brand Header */}
         <div className="text-center space-y-2.5">
           <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#1DB954] via-emerald-500 to-purple-600 flex items-center justify-center mx-auto shadow-lg shadow-[#1DB954]/20">
@@ -141,8 +179,16 @@ function AuthContent() {
 
         {/* Alerts */}
         {error && (
-          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 leading-relaxed">
-            {error}
+          <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 leading-relaxed flex items-start justify-between gap-2">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              className="text-rose-300 hover:text-white shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
         {notice && (
@@ -178,10 +224,26 @@ function AuthContent() {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError(null);
+                }}
                 placeholder="name@domain.com"
-                className="w-full pl-10 pr-4 py-3 rounded-xl bg-white/[0.06] border border-white/15 focus:border-white focus:outline-none text-sm text-white placeholder:text-zinc-500 transition"
+                className="w-full pl-10 pr-10 py-3 rounded-xl bg-white/[0.06] border border-white/15 focus:border-white focus:outline-none text-sm text-white placeholder:text-zinc-500 transition"
               />
+              {email && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmail("");
+                    setError(null);
+                  }}
+                  aria-label="Clear email"
+                  className="absolute right-3.5 top-3 text-zinc-400 hover:text-white transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
 

@@ -145,7 +145,7 @@ export default function ProfileSettingsPage() {
   const handleClearCache = () => {
     clearQueue();
     try {
-      localStorage.removeItem("vibeflow_player_v1");
+      localStorage.removeItem("vibeflow_player_queue_v1");
     } catch {
       // ignore
     }

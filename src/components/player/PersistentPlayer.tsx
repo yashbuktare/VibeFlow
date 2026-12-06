@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowLeft,
   ChevronDown,
   ExternalLink,
   Heart,
@@ -26,7 +27,8 @@ import {
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { getActiveOAuthProviders } from "@/lib/auth/oauthProviders";
-import { OAuthBrandButton } from "@/components/auth/OAuthBrandButton";
+import { useOAuthPopup } from "@/lib/auth/useOAuthPopup";
+import { OAuthBrandButton, OAuthBrandLogo } from "@/components/auth/OAuthBrandButton";
 import { loadAppSettings } from "@/lib/settings/appSettings";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 
@@ -86,8 +88,19 @@ export function PersistentPlayer() {
     toggleYouTubeMode,
   } = usePlayer();
 
-  const { isSongFavorited, toggleFavoriteSong, enabledOAuthProviders } = useAuth();
+  const { isSongFavorited, toggleFavoriteSong, enabledOAuthProviders, refreshAuth, refreshLibrary } =
+    useAuth();
   const activeSocials = getActiveOAuthProviders(enabledOAuthProviders);
+  const [oauthModalError, setOauthModalError] = useState<string | null>(null);
+  const { pendingProvider, startOAuth, cancelOAuth } = useOAuthPopup({
+    onSuccess: async () => {
+      await refreshAuth();
+      await refreshLibrary();
+      setOauthModalError(null);
+      setAuthGateOpen(false);
+    },
+    onError: (msg) => setOauthModalError(msg),
+  });
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
 
@@ -172,30 +185,66 @@ export function PersistentPlayer() {
           </p>
         </div>
 
-        {activeSocials.length > 0 && (
-          <div className="space-y-2.5 pt-1">
-            {activeSocials.length <= 3 ? (
-              activeSocials.map((p) => (
-                <OAuthBrandButton
-                  key={p.id}
-                  provider={p}
-                  variant="full"
-                  onClick={() => setAuthGateOpen(false)}
-                />
-              ))
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {activeSocials.map((p) => (
+        {oauthModalError && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 text-center">
+            {oauthModalError}
+          </div>
+        )}
+
+        {pendingProvider ? (
+          <div className="rounded-2xl bg-white/[0.04] border border-white/15 p-5 text-center space-y-3.5">
+            <div className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center mx-auto">
+              <OAuthBrandLogo id={pendingProvider.id} className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-white">
+                Waiting for {pendingProvider.label} sign-in...
+              </p>
+              <p className="text-xs text-zinc-400">
+                Choose your account in the {pendingProvider.label} window, or go back anytime.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={cancelOAuth}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back
+            </button>
+          </div>
+        ) : (
+          activeSocials.length > 0 && (
+            <div className="space-y-2.5 pt-1">
+              {activeSocials.length <= 3 ? (
+                activeSocials.map((p) => (
                   <OAuthBrandButton
                     key={p.id}
                     provider={p}
-                    variant="compact"
-                    onClick={() => setAuthGateOpen(false)}
+                    variant="full"
+                    onSelectProvider={(prov) => {
+                      setOauthModalError(null);
+                      startOAuth(prov);
+                    }}
                   />
-                ))}
-              </div>
-            )}
-          </div>
+                ))
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {activeSocials.map((p) => (
+                    <OAuthBrandButton
+                      key={p.id}
+                      provider={p}
+                      variant="compact"
+                      onSelectProvider={(prov) => {
+                        setOauthModalError(null);
+                        startOAuth(prov);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )
         )}
 
         <Link

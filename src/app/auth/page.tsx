@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Disc3, Eye, EyeOff, Lock, Mail, Sparkles, User, Wand2, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { getActiveOAuthProviders } from "@/lib/auth/oauthProviders";
-import { OAuthBrandButton } from "@/components/auth/OAuthBrandButton";
+import { useOAuthPopup } from "@/lib/auth/useOAuthPopup";
+import { OAuthBrandButton, OAuthBrandLogo } from "@/components/auth/OAuthBrandButton";
 
 function AuthContent() {
   const router = useRouter();
@@ -21,6 +22,15 @@ function AuthContent() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const { pendingProvider, startOAuth, cancelOAuth } = useOAuthPopup({
+    onSuccess: async () => {
+      await refreshAuth();
+      await refreshLibrary();
+      router.push("/library");
+    },
+    onError: (msg) => setError(msg),
+  });
 
   useEffect(() => {
     const errParam = searchParams.get("error");
@@ -159,13 +169,40 @@ function AuthContent() {
         </div>
 
         {/* Social Logins FIRST (Spotify-App Style) */}
-        {activeProviders.length > 0 && (
+        {pendingProvider ? (
+          <div className="rounded-2xl bg-white/[0.04] border border-white/15 p-5 text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center mx-auto">
+              <OAuthBrandLogo id={pendingProvider.id} className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-white">
+                Waiting for {pendingProvider.label} sign-in...
+              </p>
+              <p className="text-xs text-zinc-400">
+                Choose your account in the {pendingProvider.label} popup, or go back anytime.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={cancelOAuth}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to sign-in options
+            </button>
+          </div>
+        ) : activeProviders.length > 0 ? (
           <div className="space-y-2.5">
             {activeProviders.map((provider) => (
-              <OAuthBrandButton key={provider.id} provider={provider} variant="full" />
+              <OAuthBrandButton
+                key={provider.id}
+                provider={provider}
+                variant="full"
+                onSelectProvider={startOAuth}
+              />
             ))}
           </div>
-        )}
+        ) : null}
 
         {activeProviders.length > 0 && (
           <div className="relative flex items-center py-1">

@@ -76,16 +76,26 @@ export function OAuthBrandButton({
   provider,
   variant = "full",
   onClick,
+  onSelectProvider,
 }: {
   provider: OAuthProviderOption;
   variant?: "full" | "compact";
   onClick?: () => void;
+  onSelectProvider?: (provider: OAuthProviderOption) => void;
 }) {
+  const handlePress = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    onClick?.();
+    if (onSelectProvider) {
+      e.preventDefault();
+      onSelectProvider(provider);
+    }
+  };
+
   if (variant === "compact") {
     return (
       <a
         href={`/api/auth/oauth/${provider.id}`}
-        onClick={onClick}
+        onClick={handlePress}
         className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-full text-xs font-bold transition ${provider.compactButtonClass}`}
       >
         <OAuthBrandLogo id={provider.id} className="w-4 h-4 shrink-0" />
@@ -97,7 +107,7 @@ export function OAuthBrandButton({
   return (
     <a
       href={`/api/auth/oauth/${provider.id}`}
-      onClick={onClick}
+      onClick={handlePress}
       className={`relative w-full py-3 px-5 rounded-full text-sm font-bold flex items-center justify-center transition ${provider.authButtonClass}`}
     >
       <span className="absolute left-5 flex items-center">

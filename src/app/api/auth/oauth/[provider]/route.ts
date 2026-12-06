@@ -80,5 +80,16 @@ export async function GET(
     // Allow redirect if preflight network check cannot run
   }
 
-  return NextResponse.redirect(data.url);
+  const res = NextResponse.redirect(data.url);
+  if (req.nextUrl.searchParams.get("popup") === "1") {
+    res.cookies.set("vibeflow_oauth_popup", "1", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 300,
+    });
+  } else {
+    res.cookies.delete("vibeflow_oauth_popup");
+  }
+  return res;
 }

@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import type { Track } from "@/types/music";
 import { useAuth } from "@/context/AuthContext";
+import { loadAppSettings } from "@/lib/settings/appSettings";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -345,7 +346,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             } else if (e.data === PS.PAUSED) {
               setIsPlaying(false);
             } else if (e.data === PS.ENDED) {
-              nextTrackRef.current();
+              if (loadAppSettings().autoplayQueue || repeat === "one") {
+                nextTrackRef.current();
+              } else {
+                setIsPlaying(false);
+              }
             }
           },
           onError: () => {
@@ -384,8 +389,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // If YouTube Data API v3 is configured, automatically play full-length official track
-      if (youtubeAvailable) {
+      const settings = loadAppSettings();
+      // If YouTube Data API v3 is configured and user wants full-track streams, play full track
+      if (youtubeAvailable && settings.preferFullTracks && settings.streamingQuality !== "data-saver") {
         try {
           const res = await fetch(
             `/api/music/youtube?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}`
@@ -511,10 +517,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const onEnded = () => nextTrack();
+    const onEnded = () => {
+      if (loadAppSettings().autoplayQueue || repeat === "one") {
+        nextTrack();
+      } else {
+        setIsPlaying(false);
+      }
+    };
     audio.addEventListener("ended", onEnded);
     return () => audio.removeEventListener("ended", onEnded);
-  }, [nextTrack]);
+  }, [nextTrack, repeat]);
 
   // Poll YouTube player progress smoothly
   useEffect(() => {

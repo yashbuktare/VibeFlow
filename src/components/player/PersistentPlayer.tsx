@@ -26,6 +26,8 @@ import {
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { getActiveOAuthProviders } from "@/lib/auth/oauthProviders";
+import { OAuthBrandButton } from "@/components/auth/OAuthBrandButton";
+import { loadAppSettings } from "@/lib/settings/appSettings";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 
 function parseLrcLines(synced: string | null): Array<{ time: number; text: string }> {
@@ -88,6 +90,12 @@ export function PersistentPlayer() {
   const activeSocials = getActiveOAuthProviders(enabledOAuthProviders);
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (isExpanded && loadAppSettings().autoShowLyrics) {
+      setActiveTab("lyrics");
+    }
+  }, [isExpanded]);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const [lyrics, setLyrics] = useState<{
     loading: boolean;
@@ -164,27 +172,39 @@ export function PersistentPlayer() {
           </p>
         </div>
 
+        {activeSocials.length > 0 && (
+          <div className="space-y-2.5 pt-1">
+            {activeSocials.length <= 3 ? (
+              activeSocials.map((p) => (
+                <OAuthBrandButton
+                  key={p.id}
+                  provider={p}
+                  variant="full"
+                  onClick={() => setAuthGateOpen(false)}
+                />
+              ))
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {activeSocials.map((p) => (
+                  <OAuthBrandButton
+                    key={p.id}
+                    provider={p}
+                    variant="compact"
+                    onClick={() => setAuthGateOpen(false)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <Link
           href="/auth"
           onClick={() => setAuthGateOpen(false)}
-          className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-bold text-white flex items-center justify-center hover:opacity-95 transition"
+          className="w-full py-3 rounded-full bg-[#1ED760] hover:bg-[#1fdf64] text-sm font-extrabold text-black flex items-center justify-center transition"
         >
           Sign In / Create Account
         </Link>
-
-        {activeSocials.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            {activeSocials.map((p) => (
-              <a
-                key={p.id}
-                href={`/api/auth/oauth/${p.id}`}
-                className="py-2 px-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-medium text-zinc-200 text-center transition"
-              >
-                {p.label}
-              </a>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   ) : null;

@@ -12,6 +12,7 @@ import {
   Menu,
   Radio,
   Search,
+  Settings,
   ShieldCheck,
   User,
   X,
@@ -102,9 +103,11 @@ export function Navbar() {
               <Link
                 href="/profile"
                 className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 transition"
+                title="Account & Settings"
               >
-                <User className="w-3.5 h-3.5 text-purple-400" />
+                <User className="w-3.5 h-3.5 text-[#1ED760]" />
                 <span className="max-w-[100px] truncate">{user.fullName}</span>
+                <Settings className="w-3.5 h-3.5 text-zinc-400" />
               </Link>
               <button
                 onClick={() => void logout()}
@@ -115,12 +118,22 @@ export function Navbar() {
               </button>
             </div>
           ) : (
-            <Link
-              href="/auth"
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-xs font-semibold text-white hover:opacity-90 transition shadow-md shadow-purple-600/25"
-            >
-              Sign In
-            </Link>
+            <div className="hidden sm:flex items-center gap-2">
+              <Link
+                href="/profile"
+                className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"
+                title="Settings"
+                aria-label="Settings"
+              >
+                <Settings className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/auth"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1ED760] hover:bg-[#1fdf64] text-xs font-extrabold text-black transition shadow-md shadow-[#1DB954]/20"
+              >
+                Log In
+              </Link>
+            </div>
           )}
 
           <button
@@ -185,13 +198,23 @@ export function Navbar() {
                 </button>
               </>
             ) : (
-              <Link
-                href="/auth"
-                onClick={() => setMobileOpen(false)}
-                className="w-full text-center py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-semibold text-white"
-              >
-                Sign In / Register
-              </Link>
+              <div className="flex items-center gap-2 w-full">
+                <Link
+                  href="/profile"
+                  onClick={() => setMobileOpen(false)}
+                  className="px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm font-medium text-zinc-200 flex items-center gap-1.5"
+                >
+                  <Settings className="w-4 h-4" />
+                  Settings
+                </Link>
+                <Link
+                  href="/auth"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex-1 text-center py-2.5 rounded-full bg-[#1ED760] text-sm font-extrabold text-black"
+                >
+                  Log In / Sign Up
+                </Link>
+              </div>
             )}
           </div>
         </div>

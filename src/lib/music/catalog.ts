@@ -1,0 +1,301 @@
+import { db } from "@/lib/db/repository";
+import { searchItunesTracks } from "@/lib/music/itunes";
+import { searchSpotifyTracks } from "@/lib/music/spotify";
+import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import type {
+  DecadeSlug,
+  FavoriteItem,
+  GenreSlug,
+  LanguageSlug,
+  ListeningHistoryEntry,
+  PartyMoodSlug,
+  Track,
+} from "@/types/music";
+
+function dedupeTracks(tracks: Track[]): Track[] {
+  const seen = new Set<string>();
+  const out: Track[] = [];
+  for (const t of tracks) {
+    const key = `${t.title.toLowerCase()}::${t.artistName.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
+
+export interface SearchFilters {
+  query?: string;
+  decade?: DecadeSlug | "";
+  language?: LanguageSlug | "";
+  genre?: GenreSlug | "";
+  year?: number | null;
+  limit?: number;
+}
+
+export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
+  const limit = Math.min(filters.limit || 24, 48);
+  const terms: string[] = [];
+
+  if (filters.query?.trim()) terms.push(filters.query.trim());
+  if (filters.language) {
+    const lang = LANGUAGES.find((l) => l.slug === filters.language);
+    if (lang) terms.push(lang.name);
+  }
+  if (filters.genre) {
+    const g = GENRES.find((item) => item.slug === filters.genre);
+    if (g) terms.push(g.name);
+  }
+  if (filters.year) {
+    terms.push(String(filters.year));
+  } else if (filters.decade) {
+    const d = DECADES.find((item) => item.slug === filters.decade);
+    if (d && !filters.query?.trim()) {
+      terms.push(d.searchSeeds[0]);
+    }
+  }
+
+  const searchTerm = terms.join(" ").trim() || "top bollywood pop hits 2025";
+  const country = filters.language === "english" || filters.language === "international" ? "US" : "IN";
+
+  const [itunesPrimary, spotifyTracks] = await Promise.all([
+    searchItunesTracks(searchTerm, {
+      country,
+      limit: Math.min(limit + 15, 50),
+      languageHint: filters.language || undefined,
+    }),
+    searchSpotifyTracks(searchTerm, 12),
+  ]);
+
+  let combined = dedupeTracks([...itunesPrimary, ...spotifyTracks]);
+
+  // If filtering by decade without exact year, enrich with decade seeds and filter by year range
+  if (filters.decade) {
+    const dec = DECADES.find((d) => d.slug === filters.decade);
+    if (dec) {
+      const strict = combined.filter(
+        (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
+      );
+      if (strict.length >= 6) {
+        combined = strict;
+      } else {
+        const extra = await searchItunesTracks(dec.searchSeeds[1] || dec.searchSeeds[0], {
+          country,
+          limit: 30,
+        });
+        const merged = dedupeTracks([...strict, ...extra.filter((t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear)]);
+        combined = merged.length > 0 ? merged : combined;
+      }
+    }
+  }
+
+  if (filters.year) {
+    const byYear = combined.filter((t) => t.releaseYear === filters.year);
+    if (byYear.length > 0) combined = byYear;
+  }
+
+  // Prioritize tracks with playable preview URLs
+  combined.sort((a, b) => Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl)));
+
+  const sliced = combined.slice(0, limit);
+  void db.cacheTracks(sliced);
+  return sliced;
+}
+
+export interface HomeSection {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  href: string;
+  tracks: Track[];
+}
+
+let cachedHome: { sections: HomeSection[]; expiresAt: number } | null = null;
+
+export async function getHomeCollections(): Promise<HomeSection[]> {
+  if (cachedHome && cachedHome.expiresAt > Date.now()) {
+    return cachedHome.sections;
+  }
+
+  const specs = [
+    {
+      id: "trending",
+      title: "Trending Right Now",
+      subtitle: "High-rotation tracks lighting up speakers across India & globally",
+      badge: "HOT",
+      href: "/discover?sort=trending",
+      queries: ["diljit dosanjh karan aujla", "arijit singh 2025", "the weeknd sabrina carpenter"],
+      country: "IN",
+    },
+    {
+      id: "recent-2026",
+      title: "2020–2026 Fresh Hits",
+      subtitle: "Latest chartbusters, viral reels & modern club anthems",
+      badge: "2020–2026",
+      href: "/discover?decade=2020-2026",
+      queries: ["new bollywood 2025 2026", "anirudh ravichander", "ap dhillon shubh"],
+      country: "IN",
+    },
+    {
+      id: "punjabi-party",
+      title: "Punjabi Party Collection",
+      subtitle: "Heavy basslines, bhangra drops & midnight drive essentials",
+      badge: "PUNJABI",
+      href: "/discover?language=punjabi",
+      queries: ["diljit dosanjh party", "karan aujla", "sidhu moose wala"],
+      country: "IN",
+    },
+    {
+      id: "bollywood",
+      title: "Bollywood Collections",
+      subtitle: "Iconic cinema soundtracks from Pritam, A.R. Rahman & Mithoon",
+      badge: "BOLLYWOOD",
+      href: "/discover?genre=bollywood",
+      queries: ["pritam bollywood hits", "vishal shekhar dance", "shreya ghoshal arijit"],
+      country: "IN",
+    },
+    {
+      id: "2010s",
+      title: "2010s Favorites",
+      subtitle: "Golden EDM festival drops, Arijit classics & peak party era",
+      badge: "2010–2019",
+      href: "/discover?decade=2010-2019",
+      queries: ["yo yo honey singh badshah", "tamasha yeh jawaani hai deewani", "avicii calvin harris"],
+      country: "IN",
+    },
+    {
+      id: "2000s",
+      title: "2000s Hits",
+      subtitle: "KK, Shaan, Emraan Hashmi era & Y2K dance-floor staples",
+      badge: "2000–2009",
+      href: "/discover?decade=2000-2009",
+      queries: ["kk bollywood hits", "atif aslam 2000s", "shaan sonu nigam 2000s"],
+      country: "IN",
+    },
+    {
+      id: "90s",
+      title: "90s Nostalgia & Retro Classics",
+      subtitle: "Evergreen 90s Bollywood cassettes, Indipop & retro grooves",
+      badge: "1990–1999",
+      href: "/discover?decade=1990-1999",
+      queries: ["kumar sanu alka yagnik", "udit narayan 90s", "ar rahman dil se rangeela"],
+      country: "IN",
+    },
+    {
+      id: "international",
+      title: "International Hits",
+      subtitle: "Global pop, hip-hop, Afro-beats & electronic chart-toppers",
+      badge: "GLOBAL",
+      href: "/discover?language=english",
+      queries: ["dua lipa bruno mars", "billie eilish kendrick lamar", "fred again latin hits"],
+      country: "US",
+    },
+  ];
+
+  const sections = await Promise.all(
+    specs.map(async (spec) => {
+      const results = await Promise.all(
+        spec.queries.map((q) => searchItunesTracks(q, { country: spec.country, limit: 8 }))
+      );
+      const tracks = dedupeTracks(results.flat())
+        .filter((t) => Boolean(t.artworkUrl))
+        .slice(0, 12);
+      void db.cacheTracks(tracks);
+      return {
+        id: spec.id,
+        title: spec.title,
+        subtitle: spec.subtitle,
+        badge: spec.badge,
+        href: spec.href,
+        tracks,
+      };
+    })
+  );
+
+  cachedHome = {
+    sections,
+    expiresAt: Date.now() + 1000 * 60 * 15,
+  };
+  return sections;
+}
+
+export async function generatePartyQueue(input: {
+  mood: PartyMoodSlug;
+  atmospherePrompt?: string;
+  language?: LanguageSlug | "";
+  decade?: DecadeSlug | "";
+  limit?: number;
+}): Promise<Track[]> {
+  const moodMeta = PARTY_MOODS.find((m) => m.slug === input.mood) || PARTY_MOODS[0];
+  const promptText = (input.atmospherePrompt || "").trim();
+  const queries = [...moodMeta.searchSeeds];
+
+  if (promptText) {
+    queries.unshift(promptText);
+  }
+  if (input.language) {
+    const lang = LANGUAGES.find((l) => l.slug === input.language);
+    if (lang) queries[0] = `${queries[0]} ${lang.name}`;
+  }
+
+  const batches = await Promise.all(
+    queries.slice(0, 4).map((q) =>
+      searchItunesTracks(q, {
+        country: input.language === "english" ? "US" : "IN",
+        limit: 12,
+        languageHint: input.language || undefined,
+      })
+    )
+  );
+
+  let tracks = dedupeTracks(batches.flat()).filter((t) => Boolean(t.previewUrl));
+  if (tracks.length < 8) {
+    tracks = dedupeTracks(batches.flat());
+  }
+
+  if (input.decade) {
+    const dec = DECADES.find((d) => d.slug === input.decade);
+    if (dec) {
+      const filtered = tracks.filter(
+        (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
+      );
+      if (filtered.length >= 6) tracks = filtered;
+    }
+  }
+
+  // Shuffle slightly for fresh party sets while keeping relevant hits near top
+  const head = tracks.slice(0, 4);
+  const rest = tracks.slice(4).sort(() => Math.random() - 0.5);
+  const finalQueue = [...head, ...rest].slice(0, input.limit || 15);
+  void db.cacheTracks(finalQueue);
+  return finalQueue;
+}
+
+export async function getPersonalizedRecommendations(input: {
+  history: ListeningHistoryEntry[];
+  favorites: FavoriteItem[];
+  preferredLanguages: LanguageSlug[];
+  preferredGenres: GenreSlug[];
+}): Promise<Track[]> {
+  const recentArtists = Array.from(
+    new Set([
+      ...input.history.slice(0, 5).map((h) => h.track.artistName),
+      ...input.favorites.filter((f) => f.track).slice(0, 4).map((f) => f.track!.artistName),
+    ])
+  ).slice(0, 3);
+
+  const queries = recentArtists.length
+    ? recentArtists
+    : [
+        `${input.preferredLanguages[0] || "hindi"} ${input.preferredGenres[0] || "bollywood"} hits`,
+        `${input.preferredLanguages[1] || "punjabi"} top songs`,
+      ];
+
+  const batches = await Promise.all(
+    queries.map((q) => searchItunesTracks(q, { country: "IN", limit: 8 }))
+  );
+  const heardIds = new Set(input.history.map((h) => h.track.id));
+  const recs = dedupeTracks(batches.flat()).filter((t) => !heardIds.has(t.id));
+  return (recs.length ? recs : dedupeTracks(batches.flat())).slice(0, 12);
+}

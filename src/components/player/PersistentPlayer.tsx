@@ -1,0 +1,676 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ChevronDown,
+  ExternalLink,
+  Heart,
+  ListMusic,
+  Maximize2,
+  Mic2,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Trash2,
+  Video,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { usePlayer } from "@/context/PlayerContext";
+import { useAuth } from "@/context/AuthContext";
+import { AudioVisualizer } from "@/components/player/AudioVisualizer";
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? "0" : ""}${s}`;
+}
+
+export function PersistentPlayer() {
+  const {
+    currentTrack,
+    queue,
+    currentIndex,
+    isPlaying,
+    currentTime,
+    duration,
+    volume,
+    isMuted,
+    shuffle,
+    repeat,
+    isExpanded,
+    isQueueOpen,
+    playbackNotice,
+    youtubeVideoId,
+    youtubeMode,
+    togglePlay,
+    nextTrack,
+    prevTrack,
+    seekTo,
+    setVolume,
+    toggleMute,
+    toggleShuffle,
+    cycleRepeat,
+    setExpanded,
+    setQueueOpen,
+    playTrack,
+    removeFromQueue,
+    clearQueue,
+    toggleYouTubeMode,
+  } = usePlayer();
+
+  const { isSongFavorited, toggleFavoriteSong } = useAuth();
+  const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
+  const [lyrics, setLyrics] = useState<{
+    loading: boolean;
+    plain: string | null;
+    source?: string;
+  }>({ loading: false, plain: null });
+
+  useEffect(() => {
+    if (!currentTrack || !isExpanded || activeTab !== "lyrics") return;
+    let cancelled = false;
+    setLyrics({ loading: true, plain: null });
+    fetch(
+      `/api/music/lyrics?title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artistName)}&album=${encodeURIComponent(currentTrack.albumTitle)}`
+    )
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled) {
+          setLyrics({
+            loading: false,
+            plain: data.plainLyrics || null,
+            source: data.source,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLyrics({ loading: false, plain: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack, isExpanded, activeTab]);
+
+  if (!currentTrack) return null;
+
+  const favorited = isSongFavorited(currentTrack.id);
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  return (
+    <>
+      {/* Full-Screen Expanded Player Modal */}
+      <AnimatePresence>
+        {isExpanded && (
+          <motion.div
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 40 }}
+            transition={{ duration: 0.25 }}
+            className="fixed inset-0 z-50 bg-[#06060b]/95 backdrop-blur-2xl flex flex-col overflow-y-auto"
+          >
+            {/* Ambient backdrop */}
+            <div className="pointer-events-none fixed inset-0 overflow-hidden">
+              <div className="absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-purple-600/20 blur-[140px]" />
+              <div className="absolute bottom-0 right-1/4 h-96 w-96 rounded-full bg-pink-600/20 blur-[140px]" />
+            </div>
+
+            <div className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 flex-1 flex flex-col">
+              {/* Header */}
+              <div className="flex items-center justify-between gap-4 mb-6">
+                <button
+                  onClick={() => setExpanded(false)}
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-full bg-white/5 hover:bg-white/10 text-sm text-zinc-200 transition"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                  Minimize
+                </button>
+
+                <div className="flex items-center gap-1 rounded-full bg-white/5 p-1">
+                  {(["artwork", "lyrics", "queue"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setActiveTab(tab)}
+                      className={`px-4 py-1.5 rounded-full text-xs font-medium capitalize transition ${
+                        activeTab === tab
+                          ? "bg-gradient-to-r from-purple-600 to-pink-600 text-white"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {tab === "queue" ? `Queue (${queue.length})` : tab}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void toggleYouTubeMode()}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                      youtubeMode
+                        ? "bg-red-600/20 border-red-500/60 text-red-300"
+                        : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
+                    }`}
+                  >
+                    <Video className="w-3.5 h-3.5" />
+                    {youtubeMode ? "YouTube Active" : "Official Video"}
+                  </button>
+                  <a
+                    href={currentTrack.externalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Source
+                  </a>
+                </div>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                {/* Left Artwork / Video */}
+                <div className="lg:col-span-6 flex flex-col items-center">
+                  {youtubeMode && youtubeVideoId ? (
+                    <div className="w-full aspect-video rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black">
+                      <iframe
+                        src={`https://www.youtube.com/embed/${youtubeVideoId}?autoplay=1&rel=0`}
+                        title={currentTrack.title}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                        className="w-full h-full"
+                      />
+                    </div>
+                  ) : (
+                    <motion.div
+                      animate={{ scale: isPlaying ? 1 : 0.96 }}
+                      transition={{ duration: 0.4 }}
+                      className="relative w-72 h-72 sm:w-96 sm:h-96 rounded-3xl overflow-hidden shadow-2xl neon-glow border border-white/10"
+                    >
+                      {currentTrack.artworkUrl ? (
+                        <img
+                          src={currentTrack.artworkUrl}
+                          alt={currentTrack.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-purple-700 to-pink-600" />
+                      )}
+                    </motion.div>
+                  )}
+
+                  <div className="w-full max-w-md mt-6">
+                    <AudioVisualizer isPlaying={isPlaying} bars={40} height={48} />
+                  </div>
+                </div>
+
+                {/* Right Info / Lyrics / Queue */}
+                <div className="lg:col-span-6 flex flex-col h-full justify-center">
+                  {activeTab === "artwork" && (
+                    <div className="space-y-6">
+                      <div>
+                        <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-purple-400 font-semibold mb-2">
+                          <span>{currentTrack.decade}</span>
+                          <span>•</span>
+                          <span>{currentTrack.language}</span>
+                          <span>•</span>
+                          <span>{currentTrack.genre}</span>
+                        </div>
+                        <h2 className="text-3xl sm:text-4xl font-bold text-white leading-tight">
+                          {currentTrack.title}
+                        </h2>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-zinc-300 text-lg">
+                          <Link
+                            href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
+                            onClick={() => setExpanded(false)}
+                            className="hover:text-purple-400 transition font-medium"
+                          >
+                            {currentTrack.artistName}
+                          </Link>
+                          <span className="text-zinc-600">—</span>
+                          <Link
+                            href={`/album/${encodeURIComponent(currentTrack.albumId)}`}
+                            onClick={() => setExpanded(false)}
+                            className="text-zinc-400 hover:text-white transition text-base"
+                          >
+                            {currentTrack.albumTitle} ({currentTrack.releaseYear})
+                          </Link>
+                        </div>
+                      </div>
+
+                      {playbackNotice && (
+                        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200">
+                          {playbackNotice}
+                        </div>
+                      )}
+
+                      {/* Progress & Controls */}
+                      <div className="space-y-3">
+                        <input
+                          type="range"
+                          min={0}
+                          max={duration || 30}
+                          step={0.1}
+                          value={currentTime}
+                          onChange={(e) => seekTo(Number(e.target.value))}
+                          className="w-full accent-purple-500 cursor-pointer"
+                          aria-label="Seek audio position"
+                        />
+                        <div className="flex justify-between text-xs text-zinc-400 font-mono">
+                          <span>{formatTime(currentTime)}</span>
+                          <span>
+                            {formatTime(duration)} (
+                            {currentTrack.previewUrl ? "Licensed Preview" : "Metadata"})
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2">
+                        <button
+                          onClick={toggleShuffle}
+                          className={`p-2.5 rounded-full transition ${
+                            shuffle ? "text-purple-400 bg-purple-500/15" : "text-zinc-400 hover:text-white"
+                          }`}
+                          aria-label="Shuffle"
+                        >
+                          <Shuffle className="w-5 h-5" />
+                        </button>
+
+                        <div className="flex items-center gap-4">
+                          <button
+                            onClick={prevTrack}
+                            className="p-3 rounded-full bg-white/5 hover:bg-white/15 text-white transition"
+                            aria-label="Previous track"
+                          >
+                            <SkipBack className="w-6 h-6" />
+                          </button>
+                          <button
+                            onClick={togglePlay}
+                            className="p-5 rounded-full bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-white shadow-lg shadow-purple-600/30 hover:scale-105 transition"
+                            aria-label={isPlaying ? "Pause" : "Play"}
+                          >
+                            {isPlaying ? (
+                              <Pause className="w-7 h-7 fill-current" />
+                            ) : (
+                              <Play className="w-7 h-7 fill-current ml-0.5" />
+                            )}
+                          </button>
+                          <button
+                            onClick={nextTrack}
+                            className="p-3 rounded-full bg-white/5 hover:bg-white/15 text-white transition"
+                            aria-label="Next track"
+                          >
+                            <SkipForward className="w-6 h-6" />
+                          </button>
+                        </div>
+
+                        <button
+                          onClick={cycleRepeat}
+                          className={`p-2.5 rounded-full transition ${
+                            repeat !== "off"
+                              ? "text-pink-400 bg-pink-500/15"
+                              : "text-zinc-400 hover:text-white"
+                          }`}
+                          aria-label="Cycle repeat mode"
+                        >
+                          {repeat === "one" ? (
+                            <Repeat1 className="w-5 h-5" />
+                          ) : (
+                            <Repeat className="w-5 h-5" />
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4 pt-2 border-t border-white/10">
+                        <button
+                          onClick={() => void toggleFavoriteSong(currentTrack)}
+                          className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm transition ${
+                            favorited
+                              ? "bg-pink-500/20 text-pink-300 border border-pink-500/40"
+                              : "bg-white/5 text-zinc-300 hover:bg-white/10"
+                          }`}
+                        >
+                          <Heart className={`w-4 h-4 ${favorited ? "fill-current" : ""}`} />
+                          {favorited ? "Saved to Favorites" : "Favorite"}
+                        </button>
+
+                        <div className="flex items-center gap-2 w-40">
+                          <button onClick={toggleMute} className="text-zinc-400 hover:text-white">
+                            {isMuted || volume === 0 ? (
+                              <VolumeX className="w-4 h-4" />
+                            ) : (
+                              <Volume2 className="w-4 h-4" />
+                            )}
+                          </button>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.02}
+                            value={isMuted ? 0 : volume}
+                            onChange={(e) => setVolume(Number(e.target.value))}
+                            className="w-full accent-purple-500"
+                            aria-label="Volume"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTab === "lyrics" && (
+                    <div className="glass-panel rounded-2xl p-6 max-h-[460px] overflow-y-auto">
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-purple-300">
+                          <Mic2 className="w-4 h-4" />
+                          Lyrics
+                        </div>
+                        {lyrics.source && (
+                          <span className="text-xs text-zinc-500">Source: {lyrics.source}</span>
+                        )}
+                      </div>
+                      {lyrics.loading ? (
+                        <p className="text-sm text-zinc-400 animate-pulse">
+                          Fetching licensed lyrics...
+                        </p>
+                      ) : lyrics.plain ? (
+                        <pre className="whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed text-zinc-200">
+                          {lyrics.plain}
+                        </pre>
+                      ) : (
+                        <p className="text-sm text-zinc-400">
+                          Lyrics are not currently available for this track via LRCLIB.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {activeTab === "queue" && (
+                    <div className="glass-panel rounded-2xl p-4 max-h-[460px] overflow-y-auto space-y-2">
+                      <div className="flex items-center justify-between px-2 pb-2 border-b border-white/10">
+                        <span className="text-sm font-semibold text-white">Up Next</span>
+                        <button
+                          onClick={clearQueue}
+                          className="text-xs text-zinc-400 hover:text-rose-400 transition"
+                        >
+                          Clear Queue
+                        </button>
+                      </div>
+                      {queue.map((t, idx) => (
+                        <div
+                          key={`${t.id}-${idx}`}
+                          className={`flex items-center justify-between gap-3 p-2 rounded-xl transition ${
+                            idx === currentIndex
+                              ? "bg-purple-600/20 border border-purple-500/40"
+                              : "hover:bg-white/5"
+                          }`}
+                        >
+                          <button
+                            onClick={() => playTrack(t, queue)}
+                            className="flex items-center gap-3 text-left min-w-0 flex-1"
+                          >
+                            <img
+                              src={t.artworkUrl || "/icon.svg"}
+                              alt={t.title}
+                              className="w-10 h-10 rounded-lg object-cover shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-white truncate">{t.title}</p>
+                              <p className="text-xs text-zinc-400 truncate">{t.artistName}</p>
+                            </div>
+                          </button>
+                          <button
+                            onClick={() => removeFromQueue(idx)}
+                            className="p-1.5 text-zinc-500 hover:text-rose-400"
+                            aria-label="Remove from queue"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Side Queue Drawer */}
+      <AnimatePresence>
+        {isQueueOpen && !isExpanded && (
+          <motion.div
+            initial={{ opacity: 0, x: 320 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 320 }}
+            className="fixed right-4 bottom-24 z-40 w-80 sm:w-96 max-h-[65vh] glass-panel rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <ListMusic className="w-4 h-4 text-purple-400" />
+                Play Queue ({queue.length})
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={clearQueue}
+                  className="text-xs text-zinc-400 hover:text-rose-400"
+                >
+                  Clear
+                </button>
+                <button
+                  onClick={() => setQueueOpen(false)}
+                  className="p-1 text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto p-2 space-y-1">
+              {queue.map((t, idx) => (
+                <div
+                  key={`${t.id}-${idx}`}
+                  className={`flex items-center gap-2.5 p-2 rounded-xl ${
+                    idx === currentIndex ? "bg-purple-600/20" : "hover:bg-white/5"
+                  }`}
+                >
+                  <button
+                    onClick={() => playTrack(t, queue)}
+                    className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
+                  >
+                    <img
+                      src={t.artworkUrl || "/icon.svg"}
+                      alt={t.title}
+                      className="w-9 h-9 rounded-md object-cover shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-white truncate">{t.title}</p>
+                      <p className="text-[11px] text-zinc-400 truncate">{t.artistName}</p>
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => removeFromQueue(idx)}
+                    className="p-1 text-zinc-500 hover:text-rose-400"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Persistent Bottom Mini-Player */}
+      <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0b14]/90 backdrop-blur-xl border-t border-white/10">
+        {/* Top thin progress bar */}
+        <div className="h-1 w-full bg-white/10">
+          <div
+            className="h-full bg-gradient-to-r from-pink-500 via-purple-500 to-blue-500 transition-all duration-200"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-18 sm:h-20 flex items-center justify-between gap-3">
+          {/* Track info */}
+          <div className="flex items-center gap-3 min-w-0 flex-1 sm:flex-initial sm:w-72">
+            <button
+              onClick={() => setExpanded(true)}
+              className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-white/10 group"
+              aria-label="Open full-screen player"
+            >
+              <img
+                src={currentTrack.artworkUrl || "/icon.svg"}
+                alt={currentTrack.title}
+                className="w-full h-full object-cover"
+              />
+              <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                <Maximize2 className="w-4 h-4 text-white" />
+              </span>
+            </button>
+            <div className="min-w-0">
+              <button
+                onClick={() => setExpanded(true)}
+                className="block text-sm font-semibold text-white truncate hover:text-purple-300 text-left max-w-full"
+              >
+                {currentTrack.title}
+              </button>
+              <Link
+                href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
+                className="block text-xs text-zinc-400 truncate hover:text-white"
+              >
+                {currentTrack.artistName}
+              </Link>
+            </div>
+            <button
+              onClick={() => void toggleFavoriteSong(currentTrack)}
+              className={`hidden sm:inline-flex p-1.5 rounded-full transition ${
+                favorited ? "text-pink-400" : "text-zinc-500 hover:text-white"
+              }`}
+              aria-label="Favorite track"
+            >
+              <Heart className={`w-4 h-4 ${favorited ? "fill-current" : ""}`} />
+            </button>
+          </div>
+
+          {/* Center Controls */}
+          <div className="flex flex-col items-center gap-1.5 flex-1 max-w-md">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <button
+                onClick={toggleShuffle}
+                className={`hidden sm:inline-flex p-1.5 rounded-full ${
+                  shuffle ? "text-purple-400" : "text-zinc-400 hover:text-white"
+                }`}
+                aria-label="Shuffle"
+              >
+                <Shuffle className="w-4 h-4" />
+              </button>
+              <button
+                onClick={prevTrack}
+                className="p-1.5 text-zinc-300 hover:text-white"
+                aria-label="Previous"
+              >
+                <SkipBack className="w-5 h-5" />
+              </button>
+              <button
+                onClick={togglePlay}
+                className="w-10 h-10 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-white flex items-center justify-center hover:scale-105 transition shadow-md shadow-purple-600/30"
+                aria-label={isPlaying ? "Pause" : "Play"}
+              >
+                {isPlaying ? (
+                  <Pause className="w-5 h-5 fill-current" />
+                ) : (
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
+                )}
+              </button>
+              <button
+                onClick={nextTrack}
+                className="p-1.5 text-zinc-300 hover:text-white"
+                aria-label="Next"
+              >
+                <SkipForward className="w-5 h-5" />
+              </button>
+              <button
+                onClick={cycleRepeat}
+                className={`hidden sm:inline-flex p-1.5 rounded-full ${
+                  repeat !== "off" ? "text-pink-400" : "text-zinc-400 hover:text-white"
+                }`}
+                aria-label="Repeat"
+              >
+                {repeat === "one" ? (
+                  <Repeat1 className="w-4 h-4" />
+                ) : (
+                  <Repeat className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            <div className="hidden md:flex items-center gap-2 w-full">
+              <span className="text-[11px] font-mono text-zinc-400 w-9 text-right">
+                {formatTime(currentTime)}
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={duration || 30}
+                step={0.1}
+                value={currentTime}
+                onChange={(e) => seekTo(Number(e.target.value))}
+                className="w-full h-1 accent-purple-500 cursor-pointer"
+                aria-label="Seek"
+              />
+              <span className="text-[11px] font-mono text-zinc-400 w-9">
+                {formatTime(duration)}
+              </span>
+            </div>
+          </div>
+
+          {/* Right Controls */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              onClick={() => setQueueOpen(!isQueueOpen)}
+              className={`p-2 rounded-full transition ${
+                isQueueOpen ? "bg-purple-600/25 text-purple-300" : "text-zinc-400 hover:text-white"
+              }`}
+              aria-label="Toggle queue drawer"
+            >
+              <ListMusic className="w-4 h-4" />
+            </button>
+            <div className="hidden lg:flex items-center gap-2 w-28">
+              <button onClick={toggleMute} className="text-zinc-400 hover:text-white">
+                {isMuted || volume === 0 ? (
+                  <VolumeX className="w-4 h-4" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={isMuted ? 0 : volume}
+                onChange={(e) => setVolume(Number(e.target.value))}
+                className="w-full h-1 accent-purple-500"
+                aria-label="Volume"
+              />
+            </div>
+            <button
+              onClick={() => setExpanded(true)}
+              className="p-2 rounded-full text-zinc-400 hover:text-white"
+              aria-label="Expand player"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

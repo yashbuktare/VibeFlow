@@ -1,0 +1,82 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { searchCatalog } from "@/lib/music/catalog";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import type { DecadeSlug, GenreSlug, LanguageSlug } from "@/types/music";
+
+const querySchema = z.object({
+  q: z.string().max(120).optional(),
+  decade: z.enum(["1990-1999", "2000-2009", "2010-2019", "2020-2026", ""]).optional(),
+  language: z
+    .enum([
+      "hindi",
+      "punjabi",
+      "english",
+      "tamil",
+      "telugu",
+      "malayalam",
+      "kannada",
+      "bengali",
+      "international",
+      "",
+    ])
+    .optional(),
+  genre: z
+    .enum([
+      "bollywood",
+      "pop",
+      "hip-hop",
+      "rap",
+      "rock",
+      "edm",
+      "house",
+      "punjabi-beats",
+      "rnb",
+      "indie",
+      "classical",
+      "retro",
+      "party-anthems",
+      "romantic",
+      "sad-songs",
+      "",
+    ])
+    .optional(),
+  year: z.string().optional(),
+  limit: z.string().optional(),
+});
+
+export async function GET(req: NextRequest) {
+  const ip = getClientIp(req);
+  const rate = checkRateLimit(`search:${ip}`, 90, 60_000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
+  }
+
+  const sp = req.nextUrl.searchParams;
+  const parsed = querySchema.safeParse({
+    q: sp.get("q") || undefined,
+    decade: sp.get("decade") || "",
+    language: sp.get("language") || "",
+    genre: sp.get("genre") || "",
+    year: sp.get("year") || undefined,
+    limit: sp.get("limit") || undefined,
+  });
+
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid search filters" }, { status: 400 });
+  }
+
+  const yearNum = parsed.data.year ? parseInt(parsed.data.year, 10) : null;
+  const limitNum = parsed.data.limit ? parseInt(parsed.data.limit, 10) : 24;
+
+  const tracks = await searchCatalog({
+    query: parsed.data.q,
+    decade: (parsed.data.decade || "") as DecadeSlug | "",
+    language: (parsed.data.language || "") as LanguageSlug | "",
+    genre: (parsed.data.genre || "") as GenreSlug | "",
+    year: Number.isFinite(yearNum) ? yearNum : null,
+    limit: Number.isFinite(limitNum) ? limitNum : 24,
+  });
+
+  return NextResponse.json({ tracks, count: tracks.length });
+}

@@ -1,0 +1,235 @@
+"use client";
+
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Disc3, Lock, Mail, Sparkles, User } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+
+export default function AuthPage() {
+  const router = useRouter();
+  const { authMode, googleOAuthEnabled, refreshAuth, refreshLibrary } = useAuth();
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password, fullName }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Authentication failed");
+        return;
+      }
+
+      if (data.requiresEmailConfirmation) {
+        setNotice("Account created! Please check your email to confirm before signing in.");
+        return;
+      }
+
+      await refreshAuth();
+      await refreshLibrary();
+      router.push("/library");
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const quickLogin = async (demoEmail: string, demoPassword: string) => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: demoEmail, password: demoPassword }),
+      });
+      if (res.ok) {
+        await refreshAuth();
+        await refreshLibrary();
+        router.push("/library");
+      } else {
+        const d = await res.json();
+        setError(d.error || "Login failed");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-md mx-auto px-4 py-14">
+      <div className="glass-panel rounded-3xl p-7 sm:p-8 space-y-6 neon-glow">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-pink-500 via-purple-600 to-blue-500 flex items-center justify-center mx-auto shadow-lg">
+            <Disc3 className="w-6 h-6 text-white" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-white">
+            {mode === "login" ? "Welcome Back to VibeFlow" : "Create Your VibeFlow Account"}
+          </h1>
+          <p className="text-xs text-zinc-400">
+            Save favorites, craft playlists, track listening history & host Party Rooms
+          </p>
+        </div>
+
+        {/* Toggle Login / Register */}
+        <div className="grid grid-cols-2 rounded-xl bg-white/5 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("login");
+              setError(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-semibold transition ${
+              mode === "login" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("register");
+              setError(null);
+            }}
+            className={`py-2 rounded-lg text-xs font-semibold transition ${
+              mode === "register" ? "bg-purple-600 text-white" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Create Account
+          </button>
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-4 py-3 text-xs text-rose-200">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-200">
+            {notice}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === "register" && (
+            <div className="space-y-1.5">
+              <label className="text-xs text-zinc-400 font-medium">Full Name</label>
+              <div className="relative">
+                <User className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Aarav Sharma"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white focus:border-purple-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-zinc-400 font-medium">Email Address</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs text-zinc-400 font-medium">Password</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min 6 characters"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white focus:border-purple-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-bold text-white hover:opacity-95 transition disabled:opacity-60"
+          >
+            {submitting
+              ? "Please wait..."
+              : mode === "login"
+              ? "Sign In"
+              : "Create Account"}
+          </button>
+        </form>
+
+        {/* Google OAuth */}
+        <div className="space-y-3 pt-2 border-t border-white/10">
+          {googleOAuthEnabled ? (
+            <a
+              href="/api/auth/oauth/google"
+              className="w-full py-2.5 rounded-xl bg-white text-black text-sm font-semibold flex items-center justify-center gap-2 hover:bg-zinc-200 transition"
+            >
+              Continue with Google
+            </a>
+          ) : (
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 text-[11px] text-zinc-400 space-y-1">
+              <p className="font-semibold text-zinc-300">
+                Auth Mode: {authMode === "supabase" ? "Supabase Auth" : "Local Session Mode"}
+              </p>
+              <p>
+                Google OAuth activates automatically when Supabase credentials are configured in
+                environment variables.
+              </p>
+            </div>
+          )}
+
+          {authMode === "local" && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void quickLogin("demo@vibeflow.party", "Demo@VibeFlow2026")}
+                className="py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200 flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                Demo Listener
+              </button>
+              <button
+                type="button"
+                onClick={() => void quickLogin("admin@vibeflow.party", "Admin@VibeFlow2026")}
+                className="py-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-200"
+              >
+                Demo Admin
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

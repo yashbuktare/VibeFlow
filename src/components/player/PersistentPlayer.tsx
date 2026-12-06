@@ -32,18 +32,72 @@ import { OAuthBrandButton, OAuthBrandLogo } from "@/components/auth/OAuthBrandBu
 import { loadAppSettings } from "@/lib/settings/appSettings";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 
+interface SyncedVariant {
+  id: string;
+  label: string;
+  durationSec: number;
+  syncedLyrics: string;
+  plainLyrics: string | null;
+}
+
 function parseLrcLines(synced: string | null): Array<{ time: number; text: string }> {
   if (!synced) return [];
   const lines: Array<{ time: number; text: string }> = [];
+  let headerOffsetSec = 0;
+
   for (const raw of synced.split("\n")) {
-    const m = raw.match(/\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)/);
-    if (!m) continue;
-    const min = parseInt(m[1], 10);
-    const sec = parseFloat(m[2]);
-    const text = m[3].trim();
-    if (text) lines.push({ time: min * 60 + sec, text });
+    const offsetMatch = raw.match(/\[offset:\s*([+-]?\d+)\]/i);
+    if (offsetMatch) {
+      headerOffsetSec = -parseInt(offsetMatch[1], 10) / 1000;
+      continue;
+    }
+
+    const timestamps = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    if (timestamps.length === 0) continue;
+
+    const text = raw.replace(/\[(\d+):(\d+(?:\.\d+)?)\]/g, "").trim();
+    if (!text) continue;
+
+    for (const match of timestamps) {
+      const min = parseInt(match[1], 10);
+      const sec = parseFloat(match[2]);
+      const time = Math.max(0, min * 60 + sec + headerOffsetSec);
+      lines.push({ time, text });
+    }
   }
-  return lines;
+
+  return lines.sort((a, b) => a.time - b.time);
+}
+
+const LYRIC_OFFSET_STORAGE_KEY = "vibeflow_lyric_offsets_v1";
+
+function loadSavedLyricOffset(trackId: string): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = localStorage.getItem(LYRIC_OFFSET_STORAGE_KEY);
+    if (!raw) return 0;
+    const map = JSON.parse(raw) as Record<string, number>;
+    const val = map[trackId];
+    return typeof val === "number" && Number.isFinite(val) ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveLyricOffset(trackId: string, offsetSec: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(LYRIC_OFFSET_STORAGE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    if (Math.abs(offsetSec) < 0.05) {
+      delete map[trackId];
+    } else {
+      map[trackId] = Number(offsetSec.toFixed(1));
+    }
+    localStorage.setItem(LYRIC_OFFSET_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
 }
 
 function formatTime(sec: number): string {
@@ -110,35 +164,66 @@ export function PersistentPlayer() {
     }
   }, [isExpanded]);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const [lyricOffsetSec, setLyricOffsetSec] = useState(0);
   const [lyrics, setLyrics] = useState<{
     loading: boolean;
     plain: string | null;
     synced: string | null;
+    syncedVariants?: SyncedVariant[];
     source?: string;
-  }>({ loading: false, plain: null, synced: null });
+  }>({ loading: false, plain: null, synced: null, syncedVariants: [] });
+
+  useEffect(() => {
+    if (currentTrack?.id) {
+      setLyricOffsetSec(loadSavedLyricOffset(currentTrack.id));
+    } else {
+      setLyricOffsetSec(0);
+    }
+  }, [currentTrack?.id]);
+
+  const adjustLyricOffset = (deltaSec: number | "reset") => {
+    if (!currentTrack?.id) return;
+    const next = deltaSec === "reset" ? 0 : Math.max(-30, Math.min(30, lyricOffsetSec + deltaSec));
+    const rounded = Number(next.toFixed(1));
+    setLyricOffsetSec(rounded);
+    saveLyricOffset(currentTrack.id, rounded);
+  };
 
   const syncedLines = useMemo(() => parseLrcLines(lyrics.synced), [lyrics.synced]);
   const activeLyricIndex = useMemo(() => {
     if (!syncedLines.length) return -1;
     let idx = -1;
     for (let i = 0; i < syncedLines.length; i++) {
-      if (syncedLines[i].time <= currentTime + 0.3) idx = i;
+      if (syncedLines[i].time + lyricOffsetSec <= currentTime + 0.08) idx = i;
       else break;
     }
     return idx;
-  }, [syncedLines, currentTime]);
+  }, [syncedLines, currentTime, lyricOffsetSec]);
 
   useEffect(() => {
     activeLyricRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [activeLyricIndex]);
 
+  const targetLyricsDuration =
+    duration > 35
+      ? Math.round(duration)
+      : currentTrack?.durationMs
+      ? Math.round(currentTrack.durationMs / 1000)
+      : 0;
+
   useEffect(() => {
     if (!currentTrack || !isExpanded || activeTab !== "lyrics") return;
     let cancelled = false;
-    setLyrics({ loading: true, plain: null, synced: null });
-    fetch(
-      `/api/music/lyrics?title=${encodeURIComponent(currentTrack.title)}&artist=${encodeURIComponent(currentTrack.artistName)}&album=${encodeURIComponent(currentTrack.albumTitle)}`
-    )
+    setLyrics({ loading: true, plain: null, synced: null, syncedVariants: [] });
+    const params = new URLSearchParams({
+      title: currentTrack.title,
+      artist: currentTrack.artistName,
+      album: currentTrack.albumTitle || "",
+    });
+    if (targetLyricsDuration > 35) {
+      params.set("duration", String(targetLyricsDuration));
+    }
+    fetch(`/api/music/lyrics?${params.toString()}`)
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled) {
@@ -146,17 +231,18 @@ export function PersistentPlayer() {
             loading: false,
             plain: data.plainLyrics || null,
             synced: data.syncedLyrics || null,
+            syncedVariants: data.syncedVariants || [],
             source: data.source,
           });
         }
       })
       .catch(() => {
-        if (!cancelled) setLyrics({ loading: false, plain: null, synced: null });
+        if (!cancelled) setLyrics({ loading: false, plain: null, synced: null, syncedVariants: [] });
       });
     return () => {
       cancelled = true;
     };
-  }, [currentTrack, isExpanded, activeTab]);
+  }, [currentTrack, isExpanded, activeTab, targetLyricsDuration]);
 
   const ytHostClass =
     youtubeMode && isExpanded && showVideoInFullscreen
@@ -566,33 +652,105 @@ export function PersistentPlayer() {
                       </div>
                       {lyrics.loading ? (
                         <p className="text-sm text-zinc-400 animate-pulse">
-                          Fetching licensed lyrics...
+                          Fetching duration-matched lyrics...
                         </p>
                       ) : syncedLines.length > 0 ? (
-                        <div className="space-y-2">
-                          <p className="text-[11px] text-purple-300 mb-3">
-                            Synced Karaoke Mode — click any line to jump
-                          </p>
-                          {syncedLines.map((line, i) => {
-                            const active = i === activeLyricIndex;
-                            return (
+                        <div className="space-y-3">
+                          {/* Preview vs Full Audio notice */}
+                          {!youtubeMode && !currentTrack.isFullTrack && duration <= 35 && (
+                            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-200">
+                              <span>
+                                30s preview snippet playing — full lyrics start from 0:00 of the full track.
+                              </span>
                               <button
-                                key={`${line.time}-${i}`}
-                                ref={active ? activeLyricRef : null}
                                 type="button"
-                                onClick={() => seekTo(line.time)}
-                                className={`block w-full text-left px-2.5 py-1 rounded-lg transition text-sm sm:text-base ${
-                                  active
-                                    ? "text-white font-bold bg-purple-600/25 scale-[1.01]"
-                                    : i < activeLyricIndex
-                                    ? "text-zinc-500 hover:text-zinc-300"
-                                    : "text-zinc-300 hover:text-white"
-                                }`}
+                                onClick={() => void toggleYouTubeMode()}
+                                className="px-2.5 py-1 rounded-full bg-amber-400 text-black font-bold hover:opacity-90"
                               >
-                                {line.text}
+                                Play Full Song
                               </button>
-                            );
-                          })}
+                            </div>
+                          )}
+
+                          {/* Live Sync Controls + Version Switcher */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                            <span className="text-[11px] text-purple-300">
+                              Synced Karaoke — tap any line to seek
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {lyrics.syncedVariants && lyrics.syncedVariants.length > 1 && (
+                                <select
+                                  aria-label="Lyric timing version"
+                                  value={lyrics.synced || ""}
+                                  onChange={(e) =>
+                                    setLyrics((prev) => ({ ...prev, synced: e.target.value }))
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[11px] text-zinc-200 focus:outline-none"
+                                >
+                                  {lyrics.syncedVariants.map((v, idx) => (
+                                    <option key={v.id} value={v.syncedLyrics} className="bg-zinc-900">
+                                      Timing #{idx + 1} ({Math.floor(v.durationSec / 60)}:
+                                      {v.durationSec % 60 < 10 ? "0" : ""}
+                                      {v.durationSec % 60})
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <div className="inline-flex items-center gap-1 rounded-full bg-white/5 border border-white/10 px-2 py-0.5 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={() => adjustLyricOffset(-0.5)}
+                                  className="px-1.5 py-0.5 text-zinc-300 hover:text-white font-semibold"
+                                  title="Show lyrics 0.5s earlier"
+                                >
+                                  -0.5s
+                                </button>
+                                <span className="text-zinc-400 font-mono px-1">
+                                  {lyricOffsetSec > 0 ? `+${lyricOffsetSec}s` : `${lyricOffsetSec}s`}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustLyricOffset(0.5)}
+                                  className="px-1.5 py-0.5 text-zinc-300 hover:text-white font-semibold"
+                                  title="Delay lyrics 0.5s later"
+                                >
+                                  +0.5s
+                                </button>
+                                {lyricOffsetSec !== 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => adjustLyricOffset("reset")}
+                                    className="px-1 text-purple-300 hover:text-white"
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            {syncedLines.map((line, i) => {
+                              const active = i === activeLyricIndex;
+                              return (
+                                <button
+                                  key={`${line.time}-${i}`}
+                                  ref={active ? activeLyricRef : null}
+                                  type="button"
+                                  onClick={() => seekTo(Math.max(0, line.time + lyricOffsetSec))}
+                                  className={`block w-full text-left px-2.5 py-1.5 rounded-lg transition text-sm sm:text-base ${
+                                    active
+                                      ? "text-white font-bold bg-purple-600/25 scale-[1.01]"
+                                      : i < activeLyricIndex
+                                      ? "text-zinc-500 hover:text-zinc-300"
+                                      : "text-zinc-300 hover:text-white"
+                                  }`}
+                                >
+                                  {line.text}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       ) : lyrics.plain ? (
                         <pre className="whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed text-zinc-200">

@@ -3,6 +3,48 @@ import { db } from "@/lib/db/repository";
 
 const youtubeCache = new Map<string, string[]>();
 
+interface YouTubeSearchItem {
+  id?: { videoId?: string };
+  snippet?: {
+    title?: string;
+    channelTitle?: string;
+    description?: string;
+  };
+}
+
+function scoreYouTubeCandidate(item: YouTubeSearchItem, index: number): number {
+  const title = (item.snippet?.title || "").toLowerCase();
+  const channel = (item.snippet?.channelTitle || "").toLowerCase();
+  const desc = (item.snippet?.description || "").toLowerCase();
+
+  let score = 100 - index * 5;
+
+  // Topic & Official Audio uploads match studio master timing (0.0s intro parity with lyrics)
+  if (channel.endsWith(" - topic") || desc.startsWith("provided to youtube by")) score += 120;
+  if (title.includes("official audio") || title.includes("(audio)")) score += 90;
+  if (title.includes("lyric") || title.includes("lyrics")) score += 45;
+  if (title.includes("audio")) score += 30;
+
+  // Music videos / teasers often add spoken dialogue or visual intros that shift timestamps
+  if (title.includes("official video") || title.includes("music video")) score -= 35;
+  if (title.includes("teaser") || title.includes("trailer") || title.includes("status")) score -= 80;
+  if (
+    title.includes("slowed") ||
+    title.includes("reverb") ||
+    title.includes("8d") ||
+    title.includes("remix") ||
+    title.includes("cover") ||
+    title.includes("karaoke") ||
+    title.includes("ringtone") ||
+    title.includes("live") ||
+    title.includes("reaction")
+  ) {
+    score -= 90;
+  }
+
+  return score;
+}
+
 export async function resolveYouTubeVideoId(
   title: string,
   artist: string
@@ -16,7 +58,7 @@ export async function resolveYouTubeVideoId(
     return { videoId: null, candidateIds: [], configured: false, embedUrl: null };
   }
 
-  const cacheKey = `${title}::${artist}`.toLowerCase();
+  const cacheKey = `v2::${title}::${artist}`.toLowerCase();
   if (youtubeCache.has(cacheKey)) {
     const cached = youtubeCache.get(cacheKey) || [];
     const first = cached[0] || null;
@@ -46,11 +88,11 @@ export async function resolveYouTubeVideoId(
 
   const url = new URL("https://www.googleapis.com/youtube/v3/search");
   url.searchParams.set("part", "snippet");
-  url.searchParams.set("q", `${cleanTitle} ${cleanArtist} audio song`);
+  url.searchParams.set("q", `${cleanTitle} ${cleanArtist} official audio`);
   url.searchParams.set("type", "video");
   url.searchParams.set("videoCategoryId", "10");
   url.searchParams.set("videoEmbeddable", "true");
-  url.searchParams.set("maxResults", "3");
+  url.searchParams.set("maxResults", "8");
   url.searchParams.set("key", env.youtubeApiKey);
 
   const startedAt = Date.now();
@@ -65,12 +107,14 @@ export async function resolveYouTubeVideoId(
     if (!res.ok) {
       return { videoId: null, candidateIds: [], configured: true, embedUrl: null };
     }
-    const data = (await res.json()) as {
-      items?: Array<{ id?: { videoId?: string } }>;
-    };
-    const candidateIds = (data.items || [])
-      .map((i) => i.id?.videoId)
+    const data = (await res.json()) as { items?: YouTubeSearchItem[] };
+    const ranked = (data.items || [])
+      .map((item, index) => ({ item, score: scoreYouTubeCandidate(item, index) }))
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.item.id?.videoId)
       .filter((id): id is string => Boolean(id));
+
+    const candidateIds = Array.from(new Set(ranked)).slice(0, 5);
     const videoId = candidateIds[0] || null;
     if (candidateIds.length > 0) {
       youtubeCache.set(cacheKey, candidateIds);

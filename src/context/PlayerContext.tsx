@@ -675,7 +675,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // ignore
       }
-    }, 450);
+    }, 120);
     return () => clearInterval(timer);
   }, [youtubeMode, isPlaying]);
 

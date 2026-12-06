@@ -145,9 +145,9 @@ export function TrackCard({
 
   return (
     <motion.div
-      whileHover={{ y: -4 }}
+      whileHover={{ y: -3 }}
       transition={{ duration: 0.2 }}
-      className="group relative rounded-2xl bg-[#11111d]/90 hover:bg-[#171728] border border-white/[0.07] hover:border-purple-500/35 p-3.5 transition flex flex-col"
+      className="group relative rounded-2xl bg-[#10101a]/80 hover:bg-[#171726] border border-white/[0.06] hover:border-white/15 p-3 transition flex flex-col"
     >
       <div className="relative aspect-square rounded-xl overflow-hidden mb-3 bg-zinc-900">
         <img
@@ -156,39 +156,23 @@ export function TrackCard({
           loading="lazy"
           className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent opacity-80 group-hover:opacity-100 transition" />
-
-        {/* Year/Decade + Full-length badge */}
-        <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/65 backdrop-blur-md text-zinc-200 border border-white/10">
-            {track.releaseYear}
-          </span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider backdrop-blur-md border ${
-              isFullPlayable
-                ? "bg-emerald-500/25 border-emerald-400/40 text-emerald-200"
-                : "bg-black/60 border-white/10 text-zinc-300"
-            }`}
-          >
-            {isFullPlayable ? "Full" : "30s"}
-          </span>
-        </div>
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-60 group-hover:opacity-100 transition" />
 
         {/* Play Button */}
         <button
           type="button"
           onClick={handlePlay}
-          className={`z-10 absolute bottom-3 right-3 w-11 h-11 rounded-full flex items-center justify-center shadow-xl transition ${
+          className={`z-10 absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full flex items-center justify-center shadow-xl transition ${
             isCurrent && isPlaying
-              ? "bg-pink-500 text-white scale-100"
-              : "bg-gradient-to-r from-purple-600 to-pink-600 text-white opacity-95 group-hover:scale-110"
+              ? "bg-pink-500 text-white opacity-100 scale-100"
+              : "bg-gradient-to-r from-purple-600 to-pink-600 text-white opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
           }`}
           aria-label={`Play ${track.title}`}
         >
           {isCurrent && isPlaying ? (
-            <Pause className="w-5 h-5 fill-current" />
+            <Pause className="w-4 h-4 fill-current" />
           ) : (
-            <Play className="w-5 h-5 fill-current ml-0.5" />
+            <Play className="w-4 h-4 fill-current ml-0.5" />
           )}
         </button>
       </div>
@@ -197,23 +181,21 @@ export function TrackCard({
         <h3 className={`text-sm font-semibold truncate ${isCurrent ? "text-purple-400" : "text-white"}`}>
           {track.title}
         </h3>
-        <Link
-          href={`/artist/${encodeURIComponent(track.artistId)}`}
-          className="text-xs text-zinc-400 hover:text-purple-300 truncate block mt-0.5"
-        >
-          {track.artistName}
-        </Link>
-        <Link
-          href={`/album/${encodeURIComponent(track.albumId)}`}
-          className="text-[11px] text-zinc-500 hover:text-zinc-300 truncate block mt-0.5"
-        >
-          {track.albumTitle}
-        </Link>
+        <div className="flex items-center gap-1.5 text-xs text-zinc-400 truncate mt-0.5">
+          <Link
+            href={`/artist/${encodeURIComponent(track.artistId)}`}
+            className="hover:text-white truncate"
+          >
+            {track.artistName}
+          </Link>
+          <span>•</span>
+          <span className="shrink-0">{track.releaseYear}</span>
+        </div>
       </div>
 
-      <div className="mt-3 pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
-        <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/5 text-zinc-400">
-          {track.language}
+      <div className="mt-2.5 pt-2 border-t border-white/[0.05] flex items-center justify-between gap-2">
+        <span className="text-[11px] capitalize text-zinc-500 truncate">
+          {track.language} {isFullPlayable ? "" : "• 30s"}
         </span>
         <div className="flex items-center gap-1 relative">
           <button

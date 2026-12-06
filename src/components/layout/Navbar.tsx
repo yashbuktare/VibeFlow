@@ -56,9 +56,6 @@ export function Navbar() {
             <span className="text-lg font-extrabold tracking-tight bg-gradient-to-r from-white via-purple-200 to-pink-300 bg-clip-text text-transparent">
               VibeFlow
             </span>
-            <span className="hidden xl:inline-block ml-2 text-[10px] font-semibold uppercase tracking-widest px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/30">
-              1930–2026
-            </span>
           </div>
         </Link>
 
@@ -72,7 +69,7 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-medium transition ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap ${
                   active
                     ? "bg-white/10 text-white"
                     : item.highlight
@@ -80,7 +77,7 @@ export function Navbar() {
                     : "text-zinc-400 hover:text-white hover:bg-white/5"
                 }`}
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="w-4 h-4 shrink-0" />
                 {item.label}
               </Link>
             );

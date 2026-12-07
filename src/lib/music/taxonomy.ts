@@ -48,9 +48,9 @@ export const DECADES: DecadeMeta[] = [
     shortLabel: "Golden Cinema Dawn",
     startYear: 1930,
     endYear: 1959,
-    tagline: "K.L. Saigal, Naushad, S.D. Burman, Mukesh, early Lata & Rafi, jazz & rock 'n' roll",
+    tagline: "K.L. Saigal, Pankaj Mullick, Mukesh, early Lata & Rafi, Frank Sinatra & rock 'n' roll",
     gradient: "from-stone-600/80 via-amber-800/70 to-zinc-900/90",
-    searchSeeds: ["kl saigal naushad", "mukesh lata mangeshkar 1950s", "sd burman classic hits", "frank sinatra elvis presley 1950s"],
+    searchSeeds: ["kl saigal", "awaara mukesh", "pyaasa geeta dutt", "frank sinatra nat king cole"],
   },
   {
     slug: "1960-1969",
@@ -442,30 +442,49 @@ export function getDecadeFromYear(year: number): DecadeSlug {
   return "2020-2026";
 }
 
-export function inferLanguage(text: string, fallback: LanguageSlug = "english"): LanguageSlug {
-  const lower = text.toLowerCase();
-  if (lower.includes("punjabi") || lower.includes("bhangra") || lower.includes("dosanjh") || lower.includes("aujla") || lower.includes("dhillon") || lower.includes("moose")) return "punjabi";
-  if (lower.includes("hindi") || lower.includes("bollywood") || lower.includes("arijit") || lower.includes("pritam") || lower.includes("kumar sanu") || lower.includes("kishore kumar") || lower.includes("shreya ghoshal")) return "hindi";
-  if (lower.includes("tamil") || lower.includes("kollywood") || lower.includes("anirudh")) return "tamil";
-  if (lower.includes("telugu") || lower.includes("tollywood") || lower.includes("thaman")) return "telugu";
-  if (lower.includes("malayalam") || lower.includes("mollywood")) return "malayalam";
-  if (lower.includes("kannada") || lower.includes("sandalwood")) return "kannada";
-  if (lower.includes("bengali") || lower.includes("bangla")) return "bengali";
-  if (lower.includes("marathi") || lower.includes("ajay-atul")) return "marathi";
-  if (lower.includes("gujarati")) return "gujarati";
+export function inferLanguage(
+  songMetadataText: string,
+  fallback: LanguageSlug = "english",
+  artistHintText = ""
+): LanguageSlug {
+  const lower = songMetadataText.toLowerCase();
+
+  // 1. Check explicit script characters in song/album title first
+  if (/[\u0980-\u09FF]/.test(songMetadataText)) return "bengali";
+  if (/[\u0A00-\u0A7F]/.test(songMetadataText)) return "punjabi";
+  if (/[\u0A80-\u0AFF]/.test(songMetadataText)) return "gujarati";
+  if (/[\u0B00-\u0B7F]/.test(songMetadataText)) return "odia";
+  if (/[\u0B80-\u0BFF]/.test(songMetadataText)) return "tamil";
+  if (/[\u0C00-\u0C7F]/.test(songMetadataText)) return "telugu";
+  if (/[\u0C80-\u0CFF]/.test(songMetadataText)) return "kannada";
+  if (/[\u0D00-\u0D7F]/.test(songMetadataText)) return "malayalam";
+  if (/[\uAC00-\uD7A3]/.test(songMetadataText)) return "korean";
+  if (/[\u3040-\u30FF]/.test(songMetadataText)) return "japanese";
+  if (/[\u0600-\u06FF]/.test(songMetadataText)) return "arabic";
+
+  // 2. Specific regional / song-level language cues BEFORE broad Hindi/Punjabi defaults
+  if (lower.includes("marathi") || lower.includes("sairat") || lower.includes("gulabi sadi") || lower.includes("natarang") || lower.includes("katyar")) return "marathi";
+  if (lower.includes("bengali") || lower.includes("bangla") || lower.includes("rabindra")) return "bengali";
   if (lower.includes("bhojpuri")) return "bhojpuri";
   if (lower.includes("haryanvi")) return "haryanvi";
-  if (lower.includes("rajasthani")) return "rajasthani";
+  if (lower.includes("gujarati") || lower.includes("garba") || lower.includes("dandiya")) return "gujarati";
   if (lower.includes("odia") || lower.includes("oriya")) return "odia";
-  if (lower.includes("assamese")) return "assamese";
+  if (lower.includes("assamese") || lower.includes("bihu")) return "assamese";
+  if (lower.includes("rajasthani") || lower.includes("marwari")) return "rajasthani";
+  if (lower.includes("tamil") || lower.includes("kollywood")) return "tamil";
+  if (lower.includes("telugu") || lower.includes("tollywood")) return "telugu";
+  if (lower.includes("malayalam") || lower.includes("mollywood")) return "malayalam";
+  if (lower.includes("kannada") || lower.includes("sandalwood")) return "kannada";
   if (lower.includes("kashmiri")) return "kashmiri";
   if (lower.includes("konkani")) return "konkani";
   if (lower.includes("manipuri")) return "manipuri";
   if (lower.includes("nepali")) return "nepali";
-  if (lower.includes("urdu") || lower.includes("ghazal")) return "urdu";
   if (lower.includes("tulu")) return "tulu";
   if (lower.includes("maithili")) return "maithili";
-  if (lower.includes("sanskrit")) return "sanskrit";
+  if (lower.includes("sanskrit") || lower.includes("shloka") || lower.includes("stotram")) return "sanskrit";
+  if (lower.includes("punjabi") || lower.includes("bhangra")) return "punjabi";
+  if (lower.includes("hindi") || lower.includes("bollywood")) return "hindi";
+  if (lower.includes("urdu") || lower.includes("ghazal") || lower.includes("qawwali")) return "urdu";
   if (lower.includes("spanish") || lower.includes("latin") || lower.includes("reggaeton")) return "spanish";
   if (lower.includes("korean") || lower.includes("k-pop") || lower.includes("kpop")) return "korean";
   if (lower.includes("japanese") || lower.includes("j-pop") || lower.includes("anime")) return "japanese";
@@ -475,6 +494,23 @@ export function inferLanguage(text: string, fallback: LanguageSlug = "english"):
   if (lower.includes("turkish")) return "turkish";
   if (lower.includes("afrobeat") || lower.includes("amapiano") || lower.includes("african")) return "african";
   if (lower.includes("german")) return "german";
+
+  // 3. Secondary check on artist/query hints ONLY when song metadata has no explicit language
+  const hintLower = artistHintText.toLowerCase();
+  if (hintLower) {
+    if (hintLower.includes("marathi") || hintLower.includes("ajay-atul") || hintLower.includes("sanju rathod")) return "marathi";
+    if (hintLower.includes("bhojpuri") || hintLower.includes("pawan singh") || hintLower.includes("khesari")) return "bhojpuri";
+    if (hintLower.includes("haryanvi") || hintLower.includes("sapna choudhary")) return "haryanvi";
+    if (hintLower.includes("odia") || hintLower.includes("humane sagar")) return "odia";
+    if (hintLower.includes("assamese") || hintLower.includes("zubeen")) return "assamese";
+    if (hintLower.includes("bengali") || hintLower.includes("anupam roy")) return "bengali";
+    if (hintLower.includes("gujarati") || hintLower.includes("falguni pathak") || hintLower.includes("kirtidan")) return "gujarati";
+    if (hintLower.includes("tamil") || hintLower.includes("anirudh")) return "tamil";
+    if (hintLower.includes("telugu") || hintLower.includes("thaman") || hintLower.includes("devi sri prasad")) return "telugu";
+    if (hintLower.includes("punjabi") || hintLower.includes("dosanjh") || hintLower.includes("aujla") || hintLower.includes("dhillon") || hintLower.includes("moose")) return "punjabi";
+    if (hintLower.includes("hindi") || hintLower.includes("arijit") || hintLower.includes("pritam") || hintLower.includes("kumar sanu") || hintLower.includes("kishore kumar") || hintLower.includes("shreya ghoshal")) return "hindi";
+  }
+
   return fallback;
 }
 

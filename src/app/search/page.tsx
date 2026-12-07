@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Disc3, History, Search, SlidersHorizontal, Sparkles, User, X } from "lucide-react";
 import { DECADES, GENRES, LANGUAGES } from "@/lib/music/taxonomy";
+import { splitIndividualArtists } from "@/lib/music/metadataUtils";
 import { TrackCard } from "@/components/player/TrackCard";
 import { usePlayer } from "@/context/PlayerContext";
 import type { Track } from "@/types/music";
@@ -55,10 +56,18 @@ function SearchContent() {
   const matchedArtists = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; artworkUrl: string }>();
     for (const t of tracks) {
-      if (t.artistId && !seen.has(t.artistId)) {
-        seen.set(t.artistId, { id: t.artistId, name: t.artistName, artworkUrl: t.artworkUrl });
-      }
-      if (seen.size >= 6) break;
+      const individuals = splitIndividualArtists(t.artistName);
+      individuals.forEach((individualName, idx) => {
+        const key = individualName.toLowerCase();
+        if (!seen.has(key)) {
+          seen.set(key, {
+            id: idx === 0 && t.artistId ? t.artistId : encodeURIComponent(individualName),
+            name: individualName,
+            artworkUrl: t.artworkUrl,
+          });
+        }
+      });
+      if (seen.size >= 8) break;
     }
     return [...seen.values()];
   }, [tracks]);

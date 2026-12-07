@@ -1,5 +1,6 @@
 import { db } from "@/lib/db/repository";
 import { getDecadeFromYear, inferGenre, inferLanguage } from "@/lib/music/taxonomy";
+import { extractOriginalYear } from "@/lib/music/metadataUtils";
 import type { AlbumSummary, ArtistSummary, LanguageSlug, Track } from "@/types/music";
 
 interface ItunesResult {
@@ -44,10 +45,20 @@ function mapItunesTrack(
   if (!item.trackId || !item.trackName || !item.artistName) return null;
   const releaseDate = item.releaseDate || "2020-01-01T00:00:00Z";
   const parsedYear = new Date(releaseDate).getUTCFullYear();
-  const releaseYear = Number.isFinite(parsedYear) ? parsedYear : 2020;
+  const rawYear = Number.isFinite(parsedYear) ? parsedYear : 2020;
+  const releaseYear = extractOriginalYear(
+    item.trackName,
+    item.collectionName || "",
+    rawYear,
+    item.artistName
+  );
   const decade = getDecadeFromYear(releaseYear);
-  const rawText = `${item.trackName} ${item.artistName} ${item.collectionName || ""} ${item.primaryGenreName || ""} ${queryHint}`;
-  const language = languageHint || inferLanguage(rawText, item.country === "IND" ? "hindi" : "english");
+  const songMetaText = `${item.trackName} ${item.collectionName || ""} ${item.primaryGenreName || ""}`;
+  const inferredFromSong = inferLanguage(songMetaText, "international", `${item.artistName} ${queryHint}`);
+  const language: LanguageSlug =
+    inferredFromSong !== "international"
+      ? inferredFromSong
+      : languageHint || (item.country === "IND" ? "hindi" : "english");
   const genre = inferGenre(item.primaryGenreName || "", queryHint);
   const durationMs = item.trackTimeMillis || 210000;
 

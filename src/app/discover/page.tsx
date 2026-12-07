@@ -1,9 +1,11 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Compass, Disc3, Globe2, Play, Radio, Shuffle, Sparkles, Wand2 } from "lucide-react";
+import { Compass, Disc3, Globe2, Play, Radio, Shuffle, Sparkles, User, Wand2 } from "lucide-react";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { splitIndividualArtists } from "@/lib/music/metadataUtils";
 import { TrackCard } from "@/components/player/TrackCard";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
@@ -37,6 +39,26 @@ function DiscoverContent() {
 
   const activeDecadeMeta = DECADES.find((d) => d.slug === decade) || null;
   const activeLanguageMeta = LANGUAGES.find((l) => l.slug === language) || null;
+
+  const featuredArtists = React.useMemo(() => {
+    const map = new Map<string, { id: string; name: string; artworkUrl: string; language: string }>();
+    for (const t of tracks) {
+      const individuals = splitIndividualArtists(t.artistName);
+      individuals.forEach((individualName, idx) => {
+        const key = individualName.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            id: idx === 0 && t.artistId ? t.artistId : encodeURIComponent(individualName),
+            name: individualName,
+            artworkUrl: t.artworkUrl,
+            language: t.language,
+          });
+        }
+      });
+      if (map.size >= 12) break;
+    }
+    return [...map.values()];
+  }, [tracks]);
 
   const tuneTimeMachineRadio = () => {
     if (tracks.length === 0) return;
@@ -380,6 +402,34 @@ function DiscoverContent() {
           </div>
         </div>
       </div>
+
+      {/* Featured Individual Artists (Split Collaborations) */}
+      {!loading && featuredArtists.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-white flex items-center gap-2">
+            <User className="w-4 h-4 text-purple-400" />
+            Featured Artists
+          </h2>
+          <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x">
+            {featuredArtists.map((artist) => (
+              <Link
+                key={artist.id}
+                href={`/artist/${encodeURIComponent(artist.id)}`}
+                className="w-28 shrink-0 snap-start glass-panel rounded-2xl p-2.5 text-center hover:border-purple-400/50 transition group"
+              >
+                <img
+                  src={artist.artworkUrl || "/icon.svg"}
+                  alt={`${artist.name} portrait`}
+                  loading="lazy"
+                  className="w-20 h-20 rounded-full object-cover mx-auto border border-white/10 group-hover:scale-105 transition"
+                />
+                <p className="text-xs font-bold text-white truncate mt-2">{artist.name}</p>
+                <p className="text-[10px] text-zinc-400 capitalize truncate">{artist.language}</p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Results Grid */}
       {loading ? (

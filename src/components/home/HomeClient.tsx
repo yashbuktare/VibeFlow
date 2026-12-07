@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
@@ -10,16 +10,17 @@ import {
   Flame,
   History,
   Play,
+  QrCode,
   Radio,
   Sparkles,
-  User,
-  Wand2,
+  ThumbsUp,
+  Users,
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 import { TrackCard } from "@/components/player/TrackCard";
-import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { DECADES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import type { HomeSection } from "@/lib/music/catalog";
 import type { ListeningHistoryEntry, Track } from "@/types/music";
 
@@ -27,44 +28,122 @@ interface HomeClientProps {
   initialSections: HomeSection[];
 }
 
+function LazyHomeRow({
+  children,
+  skeletonCount = 6,
+}: {
+  children: React.ReactNode;
+  skeletonCount?: number;
+}) {
+  const [visible, setVisible] = useState(false);
+  const holderRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  if (visible) return <>{children}</>;
+
+  return (
+    <div ref={holderRef} className="space-y-4">
+      <div className="h-6 w-52 rounded-lg bg-white/10 animate-pulse" />
+      <div className="flex gap-4 overflow-hidden">
+        {Array.from({ length: skeletonCount }).map((_, idx) => (
+          <div
+            key={idx}
+            className="w-44 sm:w-48 h-64 shrink-0 rounded-2xl bg-white/[0.04] border border-white/[0.06] animate-pulse"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const PREVIEW_VOTERS = [
+  { name: "Aarav", emoji: "🔥" },
+  { name: "Diya", emoji: "💜" },
+  { name: "Rohan", emoji: "🎉" },
+  { name: "Meera", emoji: "💃" },
+];
+
 export function HomeClient({ initialSections }: HomeClientProps) {
   const router = useRouter();
   const { isPlaying, playTrack, currentTrack } = usePlayer();
   const { user } = useAuth();
   const [sections] = useState<HomeSection[]>(initialSections);
-  const [recommended, setRecommended] = useState<Track[]>(
-    initialSections[0]?.tracks.slice(0, 8) || []
-  );
+  const [recommended, setRecommended] = useState<Track[]>([]);
   const [recentlyPlayed, setRecentlyPlayed] = useState<ListeningHistoryEntry[]>([]);
-  const [atmosphereInput, setAtmosphereInput] = useState("");
-  const [launchingParty, setLaunchingParty] = useState(false);
+  const [roomCodeInput, setRoomCodeInput] = useState("");
+  const [startingRoom, setStartingRoom] = useState(false);
   const [langTab, setLangTab] = useState<"india" | "world">("india");
+  const [qrUrl, setQrUrl] = useState<string>("");
+
+  // Realistic animated live-preview votes
+  const [previewVotes, setPreviewVotes] = useState<[number, number, number]>([14, 9, 6]);
+  const [lastVoterIdx, setLastVoterIdx] = useState(0);
 
   useEffect(() => {
+    const timer = setInterval(() => {
+      setPreviewVotes((prev) => {
+        const bumpSlot = Math.floor(Math.random() * 3);
+        const next: [number, number, number] = [...prev] as [number, number, number];
+        next[bumpSlot] = next[bumpSlot] >= 32 ? 6 + bumpSlot * 3 : next[bumpSlot] + 1;
+        return next;
+      });
+      setLastVoterIdx((i) => (i + 1) % PREVIEW_VOTERS.length);
+    }, 2400);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/party/VIBE26/qr")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { dataUrl?: string } | null) => {
+        if (d?.dataUrl) setQrUrl(d.dataUrl);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setRecommended([]);
+      setRecentlyPlayed([]);
+      return;
+    }
     fetch("/api/music/home")
       .then((r) => r.json())
       .then((data) => {
-        if (Array.isArray(data.recommended) && data.recommended.length > 0) {
-          setRecommended(data.recommended);
-        }
-        if (Array.isArray(data.recentlyPlayed)) {
-          setRecentlyPlayed(data.recentlyPlayed);
-        }
+        if (Array.isArray(data.recommended)) setRecommended(data.recommended);
+        if (Array.isArray(data.recentlyPlayed)) setRecentlyPlayed(data.recentlyPlayed);
       })
       .catch(() => {});
   }, [user]);
 
-  const handleQuickPartyLaunch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLaunchingParty(true);
+  const handleStartRoom = async () => {
+    setStartingRoom(true);
     try {
       const res = await fetch("/api/party", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: atmosphereInput.trim() || "Friday Night House Party",
+          title: user ? `${user.fullName.split(" ")[0]}'s House Party` : "No-Aux House Party",
           mood: "house-party",
-          atmospherePrompt: atmosphereInput.trim() || "High-energy Bollywood, Punjabi & Pop party",
+          atmospherePrompt: "High-energy Bollywood, Punjabi & Desi party favorites",
           playbackMode: "hook_drop",
         }),
       });
@@ -73,187 +152,202 @@ export function HomeClient({ initialSections }: HomeClientProps) {
         router.push(`/party/${data.party.code}`);
       }
     } finally {
-      setLaunchingParty(false);
+      setStartingRoom(false);
     }
   };
 
-  const heroTrack = currentTrack || sections[0]?.tracks[0];
-
-  const featuredArtists = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; artworkUrl: string; language: string }>();
-    for (const s of sections) {
-      for (const t of s.tracks) {
-        if (t.artistId && !map.has(t.artistId)) {
-          map.set(t.artistId, {
-            id: t.artistId,
-            name: t.artistName,
-            artworkUrl: t.artworkUrl,
-            language: t.language,
-          });
-        }
-        if (map.size >= 12) break;
-      }
-      if (map.size >= 12) break;
+  const handleJoinCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = roomCodeInput.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    if (cleaned.length >= 4 && cleaned.length <= 6) {
+      router.push(`/party/${cleaned}`);
     }
-    return [...map.values()];
-  }, [sections]);
+  };
 
-  const popularAlbums = useMemo(() => {
-    const map = new Map<string, { id: string; title: string; artistName: string; artworkUrl: string; releaseYear: number }>();
-    for (const s of sections) {
-      for (const t of s.tracks) {
-        if (t.albumId && !map.has(t.albumId)) {
-          map.set(t.albumId, {
-            id: t.albumId,
-            title: t.albumTitle,
-            artistName: t.artistName,
-            artworkUrl: t.artworkUrl,
-            releaseYear: t.releaseYear,
-          });
-        }
-        if (map.size >= 12) break;
-      }
-      if (map.size >= 12) break;
-    }
-    return [...map.values()];
-  }, [sections]);
+  // Dedicated Hero preview track from "hero-spotlight" (never duplicated in Popular/Trending row below)
+  const heroSection = sections.find((s) => s.id === "hero-spotlight");
+  const trendingSection = sections.find((s) => s.id === "trending");
+  const regionalSection = sections.find((s) => s.id === "india-regional");
+
+  const heroTrack = currentTrack || heroSection?.tracks[0] || trendingSection?.tracks[0];
+  const heroQueuePreview = useMemo(() => {
+    const base = heroSection?.tracks?.length ? heroSection.tracks : trendingSection?.tracks || [];
+    return base.slice(0, 4);
+  }, [heroSection, trendingSection]);
+
+  const popularTracks = useMemo(() => {
+    const heroId = heroTrack?.id;
+    return (trendingSection?.tracks || []).filter((t) => t.id !== heroId).slice(0, 12);
+  }, [heroTrack?.id, trendingSection]);
+
+  const cleanedCode = roomCodeInput.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  const codeValid = cleanedCode.length >= 4 && cleanedCode.length <= 6;
+  const activeVoter = PREVIEW_VOTERS[lastVoterIdx];
 
   return (
-    <div className="space-y-14 pb-12">
-      {/* HERO SECTION */}
+    <div className="space-y-12 pb-12">
+      {/* 1. PARTY-FIRST HERO + LIVE ROOM PREVIEW */}
       <section className="relative overflow-hidden border-b border-white/[0.06]">
         <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-32 left-10 w-[520px] h-[520px] rounded-full bg-purple-600/20 blur-[140px]" />
-          <div className="absolute top-12 right-10 w-[440px] h-[440px] rounded-full bg-pink-600/15 blur-[130px]" />
-          <div className="absolute -bottom-24 left-1/3 w-[480px] h-[320px] rounded-full bg-blue-600/15 blur-[130px]" />
+          <div className="absolute -top-32 left-10 w-[460px] h-[460px] rounded-full bg-purple-600/20 blur-[140px]" />
+          <div className="absolute bottom-0 right-10 w-[400px] h-[400px] rounded-full bg-pink-600/15 blur-[130px]" />
         </div>
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-6">
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-xs font-semibold text-purple-200"
             >
               <Sparkles className="w-3.5 h-3.5 text-pink-400" />
-              No-Aux Virtual DJ & All-Era Cinema Music (1930s–2026)
+              No-Aux House Party Jukebox • Phones Control One Speaker
             </motion.div>
 
             <motion.h1
-              initial={{ opacity: 0, y: 16 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.05 }}
               className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.06] text-white"
             >
-              Turn Any Room Into{" "}
+              One Speaker.{" "}
               <span className="bg-gradient-to-r from-pink-400 via-purple-400 to-blue-400 bg-clip-text text-transparent">
-                The Main Stage.
+                Every Phone Is The DJ.
               </span>
             </motion.h1>
 
             <p className="text-base sm:text-lg text-zinc-300 max-w-2xl leading-relaxed">
-              Stream & discover music from every era of cinema — from 1930s–1980s golden legends to
-              90s nostalgia and 2020–2026 hits across Bollywood, Punjabi, English, Tamil, Telugu &
-              Global catalogs. Launch a live Party Room, share a QR code, and vote in real time.
+              Built for Indian house parties: spin up a live Room in one tap, flash the QR code,
+              and let every friend queue Bollywood, Punjabi, Regional &amp; Global hits from their
+              own phone — no cable swapping and no guest sign-up required.
             </p>
 
-            {/* Instant Party Prompt Launcher */}
-            <form
-              onSubmit={handleQuickPartyLaunch}
-              className="glass-panel rounded-2xl p-2 flex flex-col sm:flex-row gap-2 max-w-2xl neon-glow"
-            >
-              <div className="flex items-center gap-2.5 flex-1 px-3">
-                <Wand2 className="w-4 h-4 text-purple-400 shrink-0" />
-                <input
-                  type="text"
-                  value={atmosphereInput}
-                  onChange={(e) => setAtmosphereInput(e.target.value)}
-                  placeholder="Describe your vibe (e.g. 2000s Bollywood terrace party, Punjabi drive)..."
-                  className="w-full bg-transparent py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
-                />
-              </div>
+            {/* Primary Dual Action: Start a Room (1 tap, no login) + Enter 4-6 char Room Code */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-2xl">
               <button
-                type="submit"
-                disabled={launchingParty}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-sm font-semibold text-white hover:opacity-95 transition shrink-0 cursor-pointer disabled:opacity-60"
+                type="button"
+                disabled={startingRoom}
+                onClick={() => void handleStartRoom()}
+                className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-sm sm:text-base font-extrabold text-white shadow-lg shadow-purple-600/30 hover:opacity-95 transition shrink-0 disabled:opacity-60"
               >
                 <Radio className="w-4 h-4" />
-                {launchingParty ? "Starting Party..." : "Start Party Queue"}
+                {startingRoom ? "Creating Room..." : "Start a Room"}
               </button>
-            </form>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link
-                href="/discover"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-black text-sm font-semibold hover:bg-zinc-200 transition"
+              <form
+                onSubmit={handleJoinCode}
+                className="flex-1 flex items-center gap-2 p-1.5 rounded-2xl bg-white/[0.06] border border-white/15 focus-within:border-purple-400 transition"
               >
-                Explore 1930s–2026 Catalog
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/party"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-sm font-semibold text-white transition"
-              >
-                Join Party with Code
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={roomCodeInput}
+                  onChange={(e) =>
+                    setRoomCodeInput(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())
+                  }
+                  placeholder="Enter 4–6 char code"
+                  aria-label="Enter 4 to 6 character Room Code"
+                  className="flex-1 min-w-0 bg-transparent px-3 py-2 text-sm font-mono font-bold tracking-widest text-white placeholder:font-sans placeholder:tracking-normal placeholder:font-normal placeholder:text-zinc-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!codeValid}
+                  className="px-4 py-2.5 rounded-xl bg-white text-black text-xs font-extrabold hover:bg-zinc-200 disabled:opacity-40 transition shrink-0"
+                >
+                  Join →
+                </button>
+              </form>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
+              <span>1930s–2026 Catalog</span>
+              <span>•</span>
+              <span>Synced Karaoke Lyrics</span>
+              <span>•</span>
+              <Link href="/discover" className="text-purple-300 hover:text-white font-semibold">
+                Explore Full Catalog →
               </Link>
             </div>
           </div>
 
-          {/* Right Live Stage Visualizer Card */}
+          {/* Live Party Room Preview Card */}
           <div className="lg:col-span-5">
-            <div className="glass-panel rounded-3xl p-6 space-y-5 relative overflow-hidden">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-pink-300">
-                  <span className="w-2 h-2 rounded-full bg-pink-500 animate-ping" />
-                  Live Audio Engine
+            <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4 relative overflow-hidden neon-glow">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                  Live Party Preview
                 </span>
-                <span className="text-xs text-zinc-400">
-                  {sections.reduce((acc, s) => acc + s.tracks.length, 0)} Featured Tracks Ready
+                <span className="inline-flex items-center gap-1 text-[11px] text-zinc-300 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10">
+                  <Users className="w-3 h-3 text-purple-400" />
+                  {activeVoter.emoji} {activeVoter.name} voted
                 </span>
               </div>
 
-              {heroTrack && (
-                <div className="flex items-center gap-4">
-                  <img
-                    src={heroTrack.artworkUrl || "/icon.svg"}
-                    alt={heroTrack.title}
-                    className="w-24 h-24 rounded-2xl object-cover shadow-xl border border-white/10"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[11px] uppercase tracking-wider text-purple-400 font-semibold">
-                      {heroTrack.decade} • {heroTrack.language}
-                    </span>
-                    <h3 className="text-lg font-bold text-white truncate mt-0.5">
-                      {heroTrack.title}
-                    </h3>
-                    <p className="text-sm text-zinc-400 truncate">{heroTrack.artistName}</p>
-                    <button
-                      onClick={() =>
-                        playTrack(heroTrack, sections[0]?.tracks || [heroTrack], "hero")
-                      }
-                      className="mt-2.5 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-xs font-semibold text-white hover:scale-105 transition"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      Play Now
-                    </button>
-                  </div>
+              {/* Rotating QR + Now Playing Deck */}
+              <div className="flex items-center gap-4">
+                <div className="shrink-0 w-20 h-20 rounded-2xl bg-white p-1.5 shadow-lg flex items-center justify-center relative overflow-hidden">
+                  {qrUrl ? (
+                    <motion.img
+                      src={qrUrl}
+                      alt="Sample Party Room QR Code"
+                      animate={{ rotate: [0, 3, -3, 0] }}
+                      transition={{ repeat: Infinity, duration: 7, ease: "easeInOut" }}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <QrCode className="w-12 h-12 text-black" />
+                  )}
                 </div>
-              )}
 
-              <div className="pt-2">
-                <AudioVisualizer isPlaying={isPlaying} bars={38} height={64} />
+                {heroTrack && (
+                  <div className="min-w-0 flex-1 flex items-center gap-3">
+                    <img
+                      src={heroTrack.artworkUrl || "/icon.svg"}
+                      alt={`${heroTrack.title} album cover`}
+                      className="w-16 h-16 rounded-xl object-cover border border-white/10 shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[10px] uppercase tracking-wider text-pink-300 font-bold">
+                        Now Playing in Room
+                      </span>
+                      <p className="text-sm font-bold text-white truncate">{heroTrack.title}</p>
+                      <p className="text-xs text-zinc-400 truncate">{heroTrack.artistName}</p>
+                      <button
+                        type="button"
+                        onClick={() => playTrack(heroTrack, heroQueuePreview, "hero-preview")}
+                        className="mt-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-[11px] font-bold text-white hover:opacity-95"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        Preview Deck
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Quick Mood Chips */}
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
-                {PARTY_MOODS.slice(0, 5).map((mood) => (
-                  <Link
-                    key={mood.slug}
-                    href={`/party?mood=${mood.slug}`}
-                    className="text-xs px-3 py-1.5 rounded-full bg-white/5 hover:bg-purple-600/25 border border-white/10 text-zinc-200 transition"
+              <AudioVisualizer isPlaying={isPlaying} bars={32} height={36} />
+
+              {/* Animated Guest Vote Queue Preview */}
+              <div className="space-y-1.5 pt-2 border-t border-white/10">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Live Crowd Queue (Votes Decide Next)
+                </p>
+                {(heroQueuePreview.slice(1, 4).length > 0
+                  ? heroQueuePreview.slice(1, 4)
+                  : [heroTrack].filter((t): t is Track => Boolean(t))
+                ).map((item, idx) => (
+                  <div
+                    key={`${item.id}-pv-${idx}`}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.06]"
                   >
-                    {mood.emoji} {mood.name}
-                  </Link>
+                    <span className="text-xs text-zinc-200 truncate">
+                      {idx + 1}. {item.title}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-emerald-300 shrink-0">
+                      <ThumbsUp className="w-3 h-3" />+{previewVotes[idx] ?? 5}
+                    </span>
+                  </div>
                 ))}
               </div>
             </div>
@@ -262,29 +356,41 @@ export function HomeClient({ initialSections }: HomeClientProps) {
       </section>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
-        {/* DECADE ERAS (Clean Compact Strip) */}
-        <section className="space-y-3.5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-xl font-bold text-white">Browse by Era</h2>
-            <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-              All Eras →
-            </Link>
-          </div>
-          <div className="flex gap-2.5 overflow-x-auto pb-1">
-            {DECADES.map((dec) => (
-              <Link
-                key={dec.slug}
-                href={`/discover?decade=${dec.slug}`}
-                className="shrink-0 rounded-2xl px-4 py-3 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-purple-500/40 transition"
-              >
-                <p className="text-[11px] font-mono text-purple-300">{dec.label}</p>
-                <p className="text-sm font-semibold text-white mt-0.5">{dec.shortLabel}</p>
-              </Link>
-            ))}
-          </div>
+        {/* 2. HOW NO-AUX WORKS IN 3 STEPS */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            {
+              step: "01",
+              title: "Scan the QR Code",
+              desc: "Host connects one phone or laptop to the speaker. Friends scan the room QR—zero app install or login needed.",
+            },
+            {
+              step: "02",
+              title: "Add Songs from Any Phone",
+              desc: "Guests search Bollywood, Punjabi, Marathi, Retro or English tracks and queue them straight into the room.",
+            },
+            {
+              step: "03",
+              title: "Crowd Votes Control Next",
+              desc: "Highest-voted tracks automatically rise to the top so everyone agrees on the next anthem.",
+            },
+          ].map((card) => (
+            <div
+              key={card.step}
+              className="glass-panel rounded-2xl p-5 flex items-start gap-4 border border-white/[0.08]"
+            >
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-600 to-pink-600 text-xs font-black text-white flex items-center justify-center shrink-0">
+                {card.step}
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-white">{card.title}</h2>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">{card.desc}</p>
+              </div>
+            </div>
+          ))}
         </section>
 
-        {/* FEATURED PARTY MOODS (Clean Strip) */}
+        {/* 3. PARTY MOODS */}
         <section className="space-y-3.5">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
@@ -292,7 +398,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
               Party Moods
             </h2>
             <Link href="/party" className="text-xs font-medium text-pink-400 hover:text-pink-300">
-              Open Party Mode →
+              All Rooms →
             </Link>
           </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
@@ -309,219 +415,187 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           </div>
         </section>
 
-        {/* RECENTLY PLAYED */}
-        {recentlyPlayed.length > 0 && (
-          <section className="space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <History className="w-4 h-4 text-blue-400" />
-                Recently Played
-              </h2>
-              <Link href="/library" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-                History →
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              {recentlyPlayed.slice(0, 8).map((entry) => (
-                <TrackCard
-                  key={entry.id}
-                  track={entry.track}
-                  queueContext={recentlyPlayed.map((e) => e.track)}
-                  sourceContext="recent"
-                  compact
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* RECOMMENDED FOR YOU */}
-        {recommended.length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-white">
-                {user ? `Recommended For ${user.fullName.split(" ")[0]}` : "Recommended For You"}
-              </h2>
-              <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-                See All →
-              </Link>
-            </div>
-            <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-              {recommended.slice(0, 10).map((track) => (
-                <div key={track.id} className="w-44 sm:w-48 shrink-0 snap-start">
-                  <TrackCard
-                    track={track}
-                    queueContext={recommended}
-                    sourceContext="recommended"
-                  />
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* LANGUAGES (Clean Glass Pills with India / World Tabs) */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-bold text-white">Languages</h2>
-            <div className="inline-flex rounded-full bg-white/5 p-1 border border-white/10">
-              <button
-                type="button"
-                onClick={() => setLangTab("india")}
-                className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
-                  langTab === "india"
-                    ? "bg-white text-black"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                India (22)
-              </button>
-              <button
-                type="button"
-                onClick={() => setLangTab("world")}
-                className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
-                  langTab === "world"
-                    ? "bg-white text-black"
-                    : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                World (11)
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {LANGUAGES.filter((l) => l.regionGroup === langTab).map((lang) => (
-              <Link
-                key={lang.slug}
-                href={`/discover?language=${lang.slug}`}
-                className="px-3.5 py-2 rounded-full bg-white/[0.04] hover:bg-purple-600/25 border border-white/10 hover:border-purple-400/50 text-xs font-medium text-zinc-200 transition inline-flex items-center gap-1.5"
-              >
-                <span className="font-semibold text-white">{lang.name}</span>
-                <span className="text-zinc-400">{lang.nativeName}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        {/* BROWSE BY GENRE */}
+        {/* 4. ERA TIME MACHINE (1930–2026) */}
         <section className="space-y-3.5">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="text-xl font-bold text-white">Browse by Genre</h2>
+            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+              <Disc3 className="w-4 h-4 text-purple-400" />
+              Era Time Machine (1930s–2026)
+            </h2>
             <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-              Explore Genres →
+              Open Explorer →
             </Link>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {GENRES.map((g) => (
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {DECADES.map((dec) => (
               <Link
-                key={g.slug}
-                href={`/discover?genre=${g.slug}`}
-                className="px-4 py-2 rounded-full bg-white/[0.04] hover:bg-pink-600/20 border border-white/10 hover:border-pink-400/50 text-xs font-semibold text-zinc-200 transition"
+                key={dec.slug}
+                href={`/discover?decade=${dec.slug}`}
+                className="shrink-0 rounded-2xl px-4 py-3 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-purple-500/40 transition"
               >
-                {g.name}
+                <p className="text-[11px] font-mono text-purple-300">{dec.label}</p>
+                <p className="text-sm font-semibold text-white mt-0.5">{dec.shortLabel}</p>
               </Link>
             ))}
           </div>
         </section>
 
-        {/* FEATURED ARTISTS */}
-        {featuredArtists.length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <User className="w-4 h-4 text-purple-400" />
-                Featured Artists
-              </h2>
-              <Link href="/search" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-                Search Artists →
-              </Link>
-            </div>
-            <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-              {featuredArtists.map((artist) => (
-                <Link
-                  key={artist.id}
-                  href={`/artist/${encodeURIComponent(artist.id)}`}
-                  className="w-32 sm:w-36 shrink-0 snap-start glass-panel rounded-2xl p-3 text-center hover:border-purple-400/50 transition group"
-                >
-                  <img
-                    src={artist.artworkUrl || "/icon.svg"}
-                    alt={artist.name}
-                    loading="lazy"
-                    className="w-24 h-24 rounded-full object-cover mx-auto border border-white/10 group-hover:scale-105 transition"
-                  />
-                  <p className="text-xs font-bold text-white truncate mt-2.5">{artist.name}</p>
-                  <p className="text-[11px] text-zinc-400 capitalize truncate">{artist.language}</p>
+        {/* LOGGED-IN PERSONALIZATION ONLY: RECENTLY PLAYED & RECOMMENDED FOR USER */}
+        {user && recentlyPlayed.length > 0 && (
+          <LazyHomeRow>
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-blue-400" />
+                  Recently Played
+                </h2>
+                <Link href="/library" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+                  History →
                 </Link>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* POPULAR ALBUMS */}
-        {popularAlbums.length > 0 && (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Disc3 className="w-4 h-4 text-pink-400" />
-                Popular Albums
-              </h2>
-              <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-                Browse Albums →
-              </Link>
-            </div>
-            <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-              {popularAlbums.map((album) => (
-                <Link
-                  key={album.id}
-                  href={`/album/${encodeURIComponent(album.id)}`}
-                  className="w-40 sm:w-44 shrink-0 snap-start glass-panel rounded-2xl p-3 hover:border-pink-400/40 transition group"
-                >
-                  <img
-                    src={album.artworkUrl || "/icon.svg"}
-                    alt={album.title}
-                    loading="lazy"
-                    className="w-full aspect-square rounded-xl object-cover border border-white/10 group-hover:scale-[1.03] transition"
-                  />
-                  <p className="text-xs font-bold text-white truncate mt-2.5">{album.title}</p>
-                  <p className="text-[11px] text-zinc-400 truncate">
-                    {album.artistName} • {album.releaseYear}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* CURATED LIVE CATALOG ROWS */}
-        {sections.map((section) => (
-          <section key={section.id} className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-bold text-white">{section.title}</h2>
-                <p className="text-xs text-zinc-400 mt-0.5">{section.subtitle}</p>
               </div>
-              <Link
-                href={section.href}
-                className="text-xs font-medium text-purple-400 hover:text-purple-300 shrink-0"
-              >
-                See All →
-              </Link>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                {recentlyPlayed.slice(0, 8).map((entry) => (
+                  <TrackCard
+                    key={entry.id}
+                    track={entry.track}
+                    queueContext={recentlyPlayed.map((e) => e.track)}
+                    sourceContext="recent"
+                    compact
+                  />
+                ))}
+              </div>
+            </section>
+          </LazyHomeRow>
+        )}
+
+        {user && recommended.length > 0 && (
+          <LazyHomeRow>
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-white">
+                  Recommended For {user.fullName.split(" ")[0]}
+                </h2>
+                <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+                  See All →
+                </Link>
+              </div>
+              <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+                {recommended.slice(0, 10).map((track) => (
+                  <div key={track.id} className="w-44 sm:w-48 shrink-0 snap-start">
+                    <TrackCard
+                      track={track}
+                      queueContext={recommended}
+                      sourceContext="recommended"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          </LazyHomeRow>
+        )}
+
+        {/* 5. POPULAR RIGHT NOW */}
+        {popularTracks.length > 0 && (
+          <LazyHomeRow>
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold text-white">Popular Right Now</h2>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Fresh party crowd-pleasers across India &amp; global charts
+                  </p>
+                </div>
+                <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300 shrink-0">
+                  See All →
+                </Link>
+              </div>
+              <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+                {popularTracks.map((track) => (
+                  <div key={`pop-${track.id}`} className="w-44 sm:w-48 shrink-0 snap-start">
+                    <TrackCard
+                      track={track}
+                      queueContext={popularTracks}
+                      sourceContext="popular"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          </LazyHomeRow>
+        )}
+
+        {/* 6. REGIONAL LANGUAGES & CINEMA STRIP */}
+        <LazyHomeRow>
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  {regionalSection ? regionalSection.title : "Regional Cinema & Languages"}
+                </h2>
+                {regionalSection && (
+                  <p className="text-xs text-zinc-400 mt-0.5">{regionalSection.subtitle}</p>
+                )}
+              </div>
+              <div className="inline-flex rounded-full bg-white/5 p-1 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setLangTab("india")}
+                  className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
+                    langTab === "india" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  India ({LANGUAGES.filter((l) => l.regionGroup === "india").length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLangTab("world")}
+                  className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
+                    langTab === "world" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  World ({LANGUAGES.filter((l) => l.regionGroup === "world").length})
+                </button>
+              </div>
             </div>
 
-            <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-              {section.tracks.slice(0, 12).map((track) => (
-                <div key={`${section.id}-${track.id}`} className="w-44 sm:w-48 shrink-0 snap-start">
-                  <TrackCard
-                    track={track}
-                    queueContext={section.tracks}
-                    sourceContext={section.id}
-                  />
-                </div>
+            <div className="flex flex-wrap gap-2">
+              {LANGUAGES.filter((l) => l.regionGroup === langTab).map((lang) => (
+                <Link
+                  key={lang.slug}
+                  href={`/discover?language=${lang.slug}`}
+                  className="px-3.5 py-2 rounded-full bg-white/[0.04] hover:bg-purple-600/25 border border-white/10 hover:border-purple-400/50 text-xs font-medium text-zinc-200 transition inline-flex items-center gap-1.5"
+                >
+                  <span className="font-semibold text-white">{lang.name}</span>
+                  <span className="text-zinc-400">{lang.nativeName}</span>
+                </Link>
               ))}
             </div>
+
+            {regionalSection && regionalSection.tracks.length > 0 && (
+              <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+                {regionalSection.tracks.map((track) => (
+                  <div key={`reg-${track.id}`} className="w-44 sm:w-48 shrink-0 snap-start">
+                    <TrackCard
+                      track={track}
+                      queueContext={regionalSection.tracks}
+                      sourceContext="regional"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 flex justify-center">
+              <Link
+                href="/discover"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-sm font-semibold text-white transition"
+              >
+                Explore All Decades (1930–2026), Genres, Artists &amp; Albums on Discover
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
           </section>
-        ))}
+        </LazyHomeRow>
       </div>
     </div>
   );

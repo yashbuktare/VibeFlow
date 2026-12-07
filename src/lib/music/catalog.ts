@@ -3,6 +3,7 @@ import { getTrendingAudiusTracks, searchAudiusTracks } from "@/lib/music/audius"
 import { searchItunesTracks } from "@/lib/music/itunes";
 import { searchSpotifyTracks } from "@/lib/music/spotify";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { dedupeTracksGlobal } from "@/lib/music/metadataUtils";
 import type {
   DecadeSlug,
   FavoriteItem,
@@ -14,15 +15,7 @@ import type {
 } from "@/types/music";
 
 function dedupeTracks(tracks: Track[]): Track[] {
-  const seen = new Set<string>();
-  const out: Track[] = [];
-  for (const t of tracks) {
-    const key = `${t.title.toLowerCase()}::${t.artistName.toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(t);
-  }
-  return out;
+  return dedupeTracksGlobal(tracks);
 }
 
 export interface SearchFilters {
@@ -177,20 +170,21 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
         combined = strict;
       } else {
         const extraBatches = await Promise.all(
-          dec.searchSeeds.slice(0, 2).map((seed) =>
+          dec.searchSeeds.slice(0, 4).map((seed) =>
             searchItunesTracks(
               filters.query?.trim() ? `${filters.query.trim()} ${seed}` : seed,
               { country, limit: 20, offset, languageHint: filters.language || undefined }
             )
           )
         );
-        const extra = extraBatches.flat();
-        const extraStrict = extra.filter(
-          (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
-        );
-        // Many 1930s-1980s cinema tracks are issued on digital remaster compilations with newer album releaseDate
-        const merged = dedupeTracks([...strict, ...extraStrict, ...combined, ...extra]);
-        combined = merged;
+        const extraStrict = extraBatches
+          .flat()
+          .filter((t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear);
+        const strictMerged = dedupeTracks([...strict, ...extraStrict]);
+        combined =
+          strictMerged.length > 0
+            ? strictMerged
+            : dedupeTracks([...combined, ...extraBatches.flat()]);
       }
     }
   }
@@ -219,151 +213,259 @@ export interface HomeSection {
 
 let cachedHome: { sections: HomeSection[]; expiresAt: number } | null = null;
 
+interface HomeSpec {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  href: string;
+  queries: Array<{ term: string; languageHint?: LanguageSlug }>;
+  country: string;
+  yearRange?: [number, number];
+  requireLanguage?: LanguageSlug;
+}
+
 export async function getHomeCollections(): Promise<HomeSection[]> {
   if (cachedHome && cachedHome.expiresAt > Date.now()) {
     return cachedHome.sections;
   }
 
-  const specs = [
+  const specs: HomeSpec[] = [
+    {
+      id: "hero-spotlight",
+      title: "Live Party Deck Preview",
+      subtitle: "Host-ready anthems queued in the interactive Party preview",
+      badge: "NO-AUX DECK",
+      href: "/party",
+      queries: [{ term: "sauda khara khara good newwz", languageHint: "hindi" }],
+      country: "IN",
+    },
     {
       id: "trending",
-      title: "Trending Right Now",
+      title: "Popular Right Now",
       subtitle: "High-rotation tracks lighting up speakers across India & globally",
       badge: "HOT",
       href: "/discover?sort=trending",
-      queries: ["diljit dosanjh karan aujla", "arijit singh 2025", "the weeknd sabrina carpenter"],
+      queries: [
+        { term: "karan aujla tauba tauba" },
+        { term: "arijit singh 2024 2025", languageHint: "hindi" },
+        { term: "the weeknd sabrina carpenter", languageHint: "english" },
+      ],
       country: "IN",
     },
     {
       id: "recent-2026",
       title: "2020–2026 Fresh Hits",
-      subtitle: "Latest chartbusters, viral reels & modern club anthems",
+      subtitle: "Verified 2020–2026 releases, chartbusters & party anthems",
       badge: "2020–2026",
       href: "/discover?decade=2020-2026",
-      queries: ["new bollywood 2025 2026", "anirudh ravichander", "ap dhillon shubh"],
+      queries: [
+        { term: "anirudh leo" },
+        { term: "ap dhillon", languageHint: "punjabi" },
+        { term: "animal ranbir kapoor", languageHint: "hindi" },
+      ],
       country: "IN",
-    },
-    {
-      id: "punjabi-party",
-      title: "Punjabi Party Collection",
-      subtitle: "Heavy basslines, bhangra drops & midnight drive essentials",
-      badge: "PUNJABI",
-      href: "/discover?language=punjabi",
-      queries: ["diljit dosanjh party", "karan aujla", "sidhu moose wala"],
-      country: "IN",
-    },
-    {
-      id: "bollywood",
-      title: "Bollywood Collections",
-      subtitle: "Iconic cinema soundtracks from Pritam, A.R. Rahman & Mithoon",
-      badge: "BOLLYWOOD",
-      href: "/discover?genre=bollywood",
-      queries: ["pritam bollywood hits", "vishal shekhar dance", "shreya ghoshal arijit"],
-      country: "IN",
+      yearRange: [2020, 2026],
     },
     {
       id: "2010s",
       title: "2010s Favorites",
-      subtitle: "Golden EDM festival drops, Arijit classics & peak party era",
+      subtitle: "2010–2019 Bollywood soundtracks, EDM drops & party classics",
       badge: "2010–2019",
       href: "/discover?decade=2010-2019",
-      queries: ["yo yo honey singh badshah", "tamasha yeh jawaani hai deewani", "avicii calvin harris"],
+      queries: [
+        { term: "yeh jawaani hai deewani", languageHint: "hindi" },
+        { term: "aashiqui 2", languageHint: "hindi" },
+        { term: "calvin harris", languageHint: "english" },
+      ],
       country: "IN",
+      yearRange: [2010, 2019],
     },
     {
       id: "2000s",
       title: "2000s Hits",
-      subtitle: "KK, Shaan, Emraan Hashmi era & Y2K dance-floor staples",
+      subtitle: "2000–2009 KK, Atif Aslam, Shaan & Y2K dance staples",
       badge: "2000–2009",
       href: "/discover?decade=2000-2009",
-      queries: ["kk bollywood hits", "atif aslam 2000s", "shaan sonu nigam 2000s"],
+      queries: [
+        { term: "kal ho naa ho", languageHint: "hindi" },
+        { term: "jab we met", languageHint: "hindi" },
+        { term: "dil chahta hai", languageHint: "hindi" },
+        { term: "om shanti om", languageHint: "hindi" },
+      ],
       country: "IN",
+      yearRange: [2000, 2009],
     },
     {
       id: "90s",
       title: "90s Nostalgia & Retro Classics",
-      subtitle: "Evergreen 90s Bollywood cassettes, Indipop & retro grooves",
+      subtitle: "Authentic 1990–1999 Bollywood cassettes, Indipop & Rahman",
       badge: "1990–1999",
       href: "/discover?decade=1990-1999",
-      queries: ["kumar sanu alka yagnik", "udit narayan 90s", "ar rahman dil se rangeela"],
+      queries: [
+        { term: "kumar sanu", languageHint: "hindi" },
+        { term: "dilwale dulhania le jayenge", languageHint: "hindi" },
+        { term: "udit narayan", languageHint: "hindi" },
+      ],
       country: "IN",
+      yearRange: [1990, 1999],
     },
     {
       id: "golden-cinema",
       title: "Golden Cinema Classics (1930s–1980s)",
-      subtitle: "Kishore Kumar, Mohammed Rafi, Lata Mangeshkar, R.D. Burman, Mukesh & classic global cinema",
+      subtitle: "Authentic 1930s–1989 gems from K.L. Saigal, Mukesh, Rafi, Kishore & R.D. Burman",
       badge: "1930s–1989",
-      href: "/discover?decade=1970-1979",
-      queries: ["kishore kumar rd burman", "mohammed rafi lata mangeshkar", "mukesh kl saigal bappi lahiri"],
+      href: "/discover?decade=1930-1959",
+      queries: [
+        { term: "kl saigal", languageHint: "hindi" },
+        { term: "mohammed rafi", languageHint: "hindi" },
+        { term: "kishore kumar", languageHint: "hindi" },
+      ],
       country: "IN",
+      yearRange: [1930, 1989],
+    },
+    {
+      id: "punjabi-party",
+      title: "Punjabi Party Collection",
+      subtitle: "Verified Punjabi bangers & bhangra drops",
+      badge: "PUNJABI",
+      href: "/discover?language=punjabi",
+      queries: [
+        { term: "diljit dosanjh punjabi", languageHint: "punjabi" },
+        { term: "sidhu moose wala", languageHint: "punjabi" },
+      ],
+      country: "IN",
+      requireLanguage: "punjabi",
     },
     {
       id: "marathi-hits",
-      title: "Marathi Hits & Classics (1950s–2026)",
-      subtitle: "From Gulabi Sadi & Sairat to Natarang, Katyar & Sudhir Phadke classics",
+      title: "Marathi Hits & Classics",
+      subtitle: "Gulabi Sadi, Sairat, Natarang, Ajay-Atul & Marathi favorites",
       badge: "MARATHI",
       href: "/discover?language=marathi",
-      queries: ["sanju rathod gulabi sadi", "sairat zingaat", "swapnil bandodkar bela shende"],
+      queries: [
+        { term: "sanju rathod gulabi sadi", languageHint: "marathi" },
+        { term: "sairat zingaat marathi", languageHint: "marathi" },
+      ],
       country: "IN",
+      requireLanguage: "marathi",
     },
-    {
+  ];
+
+  // Fetch regional tracks per language so "Regional Cinema & Folk" contains genuine tracks
+  const regionalSpecs: Array<{ lang: LanguageSlug; label: string; query: string }> = [
+    { lang: "marathi", label: "Marathi", query: "ajay atul marathi" },
+    { lang: "tamil", label: "Tamil", query: "tamil" },
+    { lang: "telugu", label: "Telugu", query: "telugu" },
+    { lang: "gujarati", label: "Gujarati", query: "kirtidan gadhvi gujarati" },
+    { lang: "bhojpuri", label: "Bhojpuri", query: "pawan singh bhojpuri" },
+    { lang: "haryanvi", label: "Haryanvi", query: "sapna choudhary haryanvi" },
+    { lang: "bengali", label: "Bengali", query: "mon majhi re" },
+    { lang: "odia", label: "Odia", query: "humane sagar odia" },
+    { lang: "assamese", label: "Assamese", query: "zubeen garg assamese" },
+  ];
+
+  async function runBatched<T>(tasks: Array<() => Promise<T>>, batchSize = 6): Promise<T[]> {
+    const out: T[] = [];
+    for (let i = 0; i < tasks.length; i += batchSize) {
+      const slice = tasks.slice(i, i + batchSize).map((fn) => fn());
+      out.push(...(await Promise.all(slice)));
+    }
+    return out;
+  }
+
+  const rawItunesBatches = await runBatched(
+    specs.map((spec) => async () => {
+      const results = await Promise.all(
+        spec.queries.map((q) =>
+          searchItunesTracks(q.term, {
+            country: spec.country,
+            limit: 8,
+            languageHint: q.languageHint,
+          })
+        )
+      );
+      return { spec, tracks: results.flat() };
+    }),
+    3
+  );
+
+  const regionalBatches = await runBatched(
+    regionalSpecs.map((rs) => async () => ({
+      ...rs,
+      tracks: await searchItunesTracks(rs.query, {
+        country: "IN",
+        limit: 4,
+        languageHint: rs.lang,
+      }),
+    })),
+    5
+  );
+
+  const audiusTrending = await getTrendingAudiusTracks(12);
+
+  // Global dedupe across ALL homepage sections so zero songs repeat across rows
+  const globalSeenKeys = new Set<string>();
+  const globalSeenTitles = new Set<string>();
+
+  const sections: HomeSection[] = rawItunesBatches.map(({ spec, tracks: candidateTracks }) => {
+    let filtered = candidateTracks.filter((t) => Boolean(t.artworkUrl));
+    if (spec.yearRange) {
+      const [minY, maxY] = spec.yearRange;
+      filtered = filtered.filter((t) => t.releaseYear >= minY && t.releaseYear <= maxY);
+    }
+    if (spec.requireLanguage) {
+      filtered = filtered.filter((t) => t.language === spec.requireLanguage);
+    }
+    const deduped = dedupeTracksGlobal(filtered, globalSeenKeys, globalSeenTitles).slice(0, 12);
+    void db.cacheTracks(deduped);
+    return {
+      id: spec.id,
+      title: spec.title,
+      subtitle: spec.subtitle,
+      badge: spec.badge,
+      href: spec.href,
+      tracks: deduped,
+    };
+  });
+
+  // Build All-India Regional Cinema & Folk with verified representation + accurate dynamic subtitle
+  const regionalPicked: Track[] = [];
+  const presentLabels: string[] = [];
+  for (const rb of regionalBatches) {
+    const matched = dedupeTracksGlobal(
+      rb.tracks.filter((t) => Boolean(t.artworkUrl) && t.language === rb.lang),
+      globalSeenKeys,
+      globalSeenTitles
+    ).slice(0, 2);
+    if (matched.length > 0) {
+      regionalPicked.push(...matched);
+      presentLabels.push(rb.label);
+    }
+  }
+  if (regionalPicked.length > 0) {
+    void db.cacheTracks(regionalPicked);
+    sections.push({
       id: "india-regional",
-      title: "All-India Regional Cinema & Folk",
-      subtitle: "Marathi, Tamil, Telugu, Gujarati, Bhojpuri, Haryanvi, Bengali, Odia & Assamese hits",
-      badge: "ALL INDIA",
+      title: "Regional Cinema & Folk",
+      subtitle: presentLabels.join(", "),
+      badge: "REGIONAL",
       href: "/discover?language=marathi",
-      queries: ["marathi ajay atul sanju rathod", "bhojpuri gujarati haryanvi hits", "anirudh tamil thaman telugu"],
-      country: "IN",
-    },
-    {
-      id: "international",
-      title: "International & World Cinema Hits",
-      subtitle: "English, Korean K-Pop, Spanish Latin, Japanese J-Pop, Arabic & Afrobeats",
-      badge: "WORLD",
-      href: "/discover?language=korean",
-      queries: ["dua lipa bruno mars", "bts blackpink bad bunny", "saad lamjarred burna boy stromae"],
-      country: "US",
-    },
-  ];
+      tracks: regionalPicked,
+    });
+  }
 
-  const [itunesSections, audiusTrending] = await Promise.all([
-    Promise.all(
-      specs.map(async (spec) => {
-        const results = await Promise.all(
-          spec.queries.map((q) => searchItunesTracks(q, { country: spec.country, limit: 8 }))
-        );
-        const tracks = dedupeTracks(results.flat())
-          .filter((t) => Boolean(t.artworkUrl))
-          .slice(0, 12);
-        void db.cacheTracks(tracks);
-        return {
-          id: spec.id,
-          title: spec.title,
-          subtitle: spec.subtitle,
-          badge: spec.badge,
-          href: spec.href,
-          tracks,
-        };
-      })
-    ),
-    getTrendingAudiusTracks(12),
-  ]);
-
-  const sections: HomeSection[] = [
-    ...itunesSections,
-    ...(audiusTrending.length > 0
-      ? [
-          {
-            id: "full-length-open",
-            title: "Full-Length Open Streams",
-            subtitle: "100% full-length tracks streamed via Audius open music protocol",
-            badge: "FULL TRACKS",
-            href: "/discover?fullOnly=1",
-            tracks: audiusTrending,
-          },
-        ]
-      : []),
-  ];
+  const dedupedAudius = dedupeTracksGlobal(audiusTrending, globalSeenKeys, globalSeenTitles);
+  if (dedupedAudius.length > 0) {
+    sections.push({
+      id: "full-length-open",
+      title: "Full-Length Independent Streams",
+      subtitle: "Complete open-license tracks via Audius protocol",
+      badge: "FULL TRACK",
+      href: "/discover?fullOnly=1",
+      tracks: dedupedAudius,
+    });
+  }
 
   cachedHome = {
     sections,

@@ -9,7 +9,7 @@ export async function GET() {
     getCurrentUser(),
   ]);
 
-  let recommended = sections[0]?.tracks.slice(0, 8) || [];
+  let recommended: Awaited<ReturnType<typeof getPersonalizedRecommendations>> = [];
   let recentlyPlayed: Awaited<ReturnType<typeof db.listHistory>> = [];
 
   if (user) {
@@ -18,7 +18,7 @@ export async function GET() {
       db.listFavorites(user.id),
     ]);
     recentlyPlayed = history.slice(0, 8);
-    if (history.length > 0 || favorites.length > 0) {
+    if (history.length > 0 || favorites.length > 0 || user.preferredLanguages.length > 0) {
       recommended = await getPersonalizedRecommendations({
         history,
         favorites,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -10,10 +10,12 @@ import {
   Library,
   LogOut,
   Menu,
+  Moon,
   Radio,
   Search,
   Settings,
   ShieldCheck,
+  Sun,
   User,
   X,
 } from "lucide-react";
@@ -25,6 +27,28 @@ export function Navbar() {
   const { user, logout } = useAuth();
   const [searchInput, setSearchInput] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("vibeflow_theme") === "light" ? "light" : "dark";
+      setTheme(saved);
+      document.documentElement.dataset.theme = saved;
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("vibeflow_theme", next);
+    } catch {
+      // ignore
+    }
+  };
 
   const navItems = [
     { href: "/", label: "Home", icon: Home },
@@ -100,6 +124,15 @@ export function Navbar() {
 
           {user ? (
             <div className="hidden sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"
+                title={theme === "dark" ? "Switch to Light theme" : "Switch to Dark theme"}
+                aria-label="Toggle theme"
+              >
+                {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
               <Link
                 href="/profile"
                 className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-zinc-200 transition"
@@ -119,6 +152,15 @@ export function Navbar() {
             </div>
           ) : (
             <div className="hidden sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"
+                title={theme === "dark" ? "Switch to Light theme" : "Switch to Dark theme"}
+                aria-label="Toggle theme"
+              >
+                {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
               <Link
                 href="/profile"
                 className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"

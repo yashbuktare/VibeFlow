@@ -59,3 +59,36 @@ button,
   box-shadow: 0 0 40px -12px rgba(139, 92, 246, 0.55),
     0 0 24px -10px rgba(236, 72, 153, 0.35);
 }
+
+/* Light theme support when toggled via Navbar */
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background-color: #f4f4f8;
+  color: #18181b;
+}
+
+html[data-theme="light"] header {
+  background-color: rgba(255, 255, 255, 0.88);
+  border-color: rgba(24, 24, 27, 0.1);
+}
+
+html[data-theme="light"] .glass-panel {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(24, 24, 27, 0.12);
+}
+
+html[data-theme="light"] .text-white {
+  color: #18181b;
+}
+
+html[data-theme="light"] .bg-gradient-to-r.text-white,
+html[data-theme="light"] .bg-purple-600.text-white,
+html[data-theme="light"] .bg-\[\#24292F\].text-white,
+html[data-theme="light"] .bg-black.text-white {
+  color: #ffffff;
+}
+
+html[data-theme="light"] .text-zinc-300,
+html[data-theme="light"] .text-zinc-400 {
+  color: #52525b;
+}

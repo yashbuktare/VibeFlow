@@ -1,8 +1,9 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Disc3, History, Search, SlidersHorizontal, Sparkles, User, X } from "lucide-react";
 import { DECADES, GENRES, LANGUAGES } from "@/lib/music/taxonomy";
 import { TrackCard } from "@/components/player/TrackCard";
 import { usePlayer } from "@/context/PlayerContext";
@@ -26,6 +27,57 @@ function SearchContent() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("vibeflow_recent_searches_v1");
+      if (raw) setRecentSearches(JSON.parse(raw) as string[]);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const recordSearch = (term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+      try {
+        localStorage.setItem("vibeflow_recent_searches_v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const matchedArtists = useMemo(() => {
+    const seen = new Map<string, { id: string; name: string; artworkUrl: string }>();
+    for (const t of tracks) {
+      if (t.artistId && !seen.has(t.artistId)) {
+        seen.set(t.artistId, { id: t.artistId, name: t.artistName, artworkUrl: t.artworkUrl });
+      }
+      if (seen.size >= 6) break;
+    }
+    return [...seen.values()];
+  }, [tracks]);
+
+  const matchedAlbums = useMemo(() => {
+    const seen = new Map<string, { id: string; title: string; artist: string; artworkUrl: string }>();
+    for (const t of tracks) {
+      if (t.albumId && !seen.has(t.albumId)) {
+        seen.set(t.albumId, {
+          id: t.albumId,
+          title: t.albumTitle,
+          artist: t.artistName,
+          artworkUrl: t.artworkUrl,
+        });
+      }
+      if (seen.size >= 6) break;
+    }
+    return [...seen.values()];
+  }, [tracks]);
 
   const runSearch = async (
     qVal: string,
@@ -98,6 +150,7 @@ function SearchContent() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setShowAutocomplete(false);
+    recordSearch(query);
     const sp = new URLSearchParams();
     if (query.trim()) sp.set("q", query.trim());
     if (decade) sp.set("decade", decade);
@@ -247,27 +300,120 @@ function SearchContent() {
           />
         </div>
 
-        {/* Popular Search Chips */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-zinc-500 flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-            Popular:
-          </span>
-          {quickQueries.map((chip) => (
-            <button
-              type="button"
-              key={chip}
-              onClick={() => {
-                setQuery(chip);
-                void runSearch(chip, decade, language, genre, year);
-              }}
-              className="text-xs px-3 py-1 rounded-full bg-white/5 hover:bg-purple-600/25 border border-white/10 text-zinc-300 transition"
-            >
-              {chip}
-            </button>
-          ))}
+        {/* Popular + Recent Search Chips */}
+        <div className="space-y-2">
+          {recentSearches.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-zinc-400 flex items-center gap-1">
+                <History className="w-3.5 h-3.5 text-[#1ED760]" />
+                Recent:
+              </span>
+              {recentSearches.map((chip) => (
+                <button
+                  type="button"
+                  key={`rec-${chip}`}
+                  onClick={() => {
+                    setQuery(chip);
+                    void runSearch(chip, decade, language, genre, year);
+                  }}
+                  className="text-xs px-3 py-1 rounded-full bg-[#1ED760]/10 hover:bg-[#1ED760]/20 border border-[#1ED760]/30 text-[#1ED760] transition"
+                >
+                  {chip}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setRecentSearches([]);
+                  try {
+                    localStorage.removeItem("vibeflow_recent_searches_v1");
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="text-[11px] text-zinc-500 hover:text-white inline-flex items-center gap-0.5"
+              >
+                <X className="w-3 h-3" /> Clear
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-zinc-500 flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+              Popular:
+            </span>
+            {quickQueries.map((chip) => (
+              <button
+                type="button"
+                key={chip}
+                onClick={() => {
+                  setQuery(chip);
+                  recordSearch(chip);
+                  void runSearch(chip, decade, language, genre, year);
+                }}
+                className="text-xs px-3 py-1 rounded-full bg-white/5 hover:bg-purple-600/25 border border-white/10 text-zinc-300 transition"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
         </div>
       </form>
+
+      {/* Matched Artists & Albums from Results */}
+      {!loading && tracks.length > 0 && (matchedArtists.length > 0 || matchedAlbums.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {matchedArtists.length > 0 && (
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-purple-400" /> Artists
+              </p>
+              <div className="flex gap-3 overflow-x-auto pb-1">
+                {matchedArtists.map((a) => (
+                  <Link
+                    key={a.id}
+                    href={`/artist/${encodeURIComponent(a.id)}`}
+                    className="shrink-0 w-24 text-center group"
+                  >
+                    <img
+                      src={a.artworkUrl || "/icon.svg"}
+                      alt={a.name}
+                      loading="lazy"
+                      className="w-20 h-20 rounded-full object-cover mx-auto border border-white/10 group-hover:border-purple-400 transition"
+                    />
+                    <p className="text-xs font-semibold text-white truncate mt-1.5">{a.name}</p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {matchedAlbums.length > 0 && (
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                <Disc3 className="w-3.5 h-3.5 text-pink-400" /> Albums
+              </p>
+              <div className="flex gap-3 overflow-x-auto pb-1">
+                {matchedAlbums.map((al) => (
+                  <Link
+                    key={al.id}
+                    href={`/album/${encodeURIComponent(al.id)}`}
+                    className="shrink-0 w-24 group"
+                  >
+                    <img
+                      src={al.artworkUrl || "/icon.svg"}
+                      alt={al.title}
+                      loading="lazy"
+                      className="w-20 h-20 rounded-xl object-cover border border-white/10 group-hover:border-pink-400 transition"
+                    />
+                    <p className="text-xs font-semibold text-white truncate mt-1.5">{al.title}</p>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
         {/* Results */}
       <div className="space-y-4">
@@ -298,6 +444,28 @@ function SearchContent() {
             {Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="h-64 rounded-2xl bg-white/5 animate-pulse" />
             ))}
+          </div>
+        ) : tracks.length === 0 ? (
+          <div className="glass-panel rounded-3xl p-10 text-center space-y-3">
+            <p className="text-lg font-bold text-white">No matching tracks found</p>
+            <p className="text-xs text-zinc-400">
+              Try clearing one of your filters or searching by a different song, artist, or movie name.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setDecade("");
+                setLanguage("");
+                setGenre("");
+                setYear("");
+                setFullOnly(false);
+                void runSearch("", "", "", "", "", false, 0, false);
+              }}
+              className="px-5 py-2.5 rounded-full bg-purple-600 text-xs font-bold text-white"
+            >
+              Reset All Filters
+            </button>
           </div>
         ) : (
           <div className="space-y-6">

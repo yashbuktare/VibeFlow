@@ -11,6 +11,14 @@ import React, {
 import type { Track } from "@/types/music";
 import { useAuth } from "@/context/AuthContext";
 import { loadAppSettings } from "@/lib/settings/appSettings";
+import { getOfflineAudioObjectUrl } from "@/lib/offline/offlineVault";
+import {
+  ambientEngine,
+  DEFAULT_SOUND_LAB_STATE,
+  SOUND_LAB_PRESETS,
+  type SoundLabPreset,
+  type SoundLabState,
+} from "@/lib/audio/soundLabEngine";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -93,6 +101,9 @@ interface PlayerContextValue {
   setExpanded: (open: boolean) => void;
   setQueueOpen: (open: boolean) => void;
   toggleYouTubeMode: () => Promise<void>;
+  soundLab: SoundLabState;
+  updateSoundLab: (patch: Partial<SoundLabState>) => void;
+  applySoundLabPreset: (preset: SoundLabPreset) => void;
 }
 
 const STORAGE_KEY = "vibeflow_player_queue_v1";
@@ -131,8 +142,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const durationRef = useRef<number>(30);
   const nextTrackRef = useRef<() => void>(() => {});
   const currentTrackRef = useRef<Track | null>(null);
+  const offlineBlobUrlRef = useRef<string | null>(null);
 
   const [hydrated, setHydrated] = useState(false);
+  const [soundLab, setSoundLab] = useState<SoundLabState>(DEFAULT_SOUND_LAB_STATE);
 
   const [queue, setQueue] = useState<Track[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
@@ -337,6 +350,75 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("vibeflow_sound_lab_v1");
+      if (raw) {
+        setSoundLab((prev) => ({ ...prev, ...(JSON.parse(raw) as Partial<SoundLabState>) }));
+      }
+    } catch {
+      // ignore
+    }
+    return () => {
+      ambientEngine.stop();
+      if (offlineBlobUrlRef.current) {
+        URL.revokeObjectURL(offlineBlobUrlRef.current);
+      }
+    };
+  }, []);
+
+  const updateSoundLab = useCallback((patch: Partial<SoundLabState>) => {
+    setSoundLab((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem("vibeflow_sound_lab_v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const applySoundLabPreset = useCallback(
+    (presetId: SoundLabPreset) => {
+      const found = SOUND_LAB_PRESETS.find((p) => p.id === presetId);
+      if (!found) return;
+      updateSoundLab({ preset: presetId, ...found.patch });
+    },
+    [updateSoundLab]
+  );
+
+  // Sync Sound Lab parameters with <audio>, YouTube, and Ambient Noise Engine
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      try {
+        audio.playbackRate = soundLab.playbackRate;
+        if ("preservesPitch" in audio) {
+          (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch =
+            soundLab.preservesPitch;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (ytPlayerRef.current) {
+      try {
+        const yt = ytPlayerRef.current as YTPlayerInstance & {
+          setPlaybackRate?: (r: number) => void;
+        };
+        if (typeof yt.setPlaybackRate === "function") {
+          yt.setPlaybackRate(soundLab.playbackRate >= 1.12 ? 1.25 : soundLab.playbackRate <= 0.9 ? 0.75 : 1);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (isPlaying || soundLab.ambientScene !== "off") {
+      ambientEngine.setScene(soundLab.ambientScene, soundLab.ambientVolume);
+    }
+  }, [isPlaying, soundLab]);
+
   const playHtmlAudioFallback = useCallback(
     async (track: Track, autoPlay: boolean) => {
       const audio = audioRef.current;
@@ -352,12 +434,32 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (track.previewUrl) {
+      if (offlineBlobUrlRef.current) {
+        URL.revokeObjectURL(offlineBlobUrlRef.current);
+        offlineBlobUrlRef.current = null;
+      }
+
+      const offlineUrl = await getOfflineAudioObjectUrl(track.id);
+      if (offlineUrl) {
+        offlineBlobUrlRef.current = offlineUrl;
+      }
+      const playableSrc = offlineUrl || track.previewUrl;
+
+      if (playableSrc) {
         const resumeAt = pendingStartSecRef.current > 0 ? pendingStartSecRef.current : 0;
         pendingStartSecRef.current = 0;
 
-        audio.src = track.previewUrl;
+        audio.src = playableSrc;
         audio.volume = isMuted ? 0 : volume;
+        try {
+          audio.playbackRate = soundLab.playbackRate;
+          if ("preservesPitch" in audio) {
+            (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch =
+              soundLab.preservesPitch;
+          }
+        } catch {
+          // ignore
+        }
         if (resumeAt > 0) {
           const applySeek = () => {
             try {
@@ -401,7 +503,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setPlaybackNotice("Direct audio preview unavailable — use YT Music or Source link.");
       }
     },
-    [isMuted, volume]
+    [isMuted, soundLab.playbackRate, soundLab.preservesPitch, volume]
   );
 
   const startYouTubeVideo = useCallback(
@@ -514,8 +616,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setPlaybackNotice(null);
       setCurrentTime(pendingStartSecRef.current > 0 ? pendingStartSecRef.current : 0);
 
-      // Audius full-length MP3s play natively in <audio>
-      if (track.isFullTrack || !autoPlay) {
+      // Local offline tracks or Audius full-length MP3s play natively in <audio>
+      if (track.provider === "local" || track.isFullTrack || !autoPlay) {
+        await playHtmlAudioFallback(track, autoPlay);
+        return;
+      }
+
+      // Play saved offline copy if available before calling YouTube
+      const offlineUrl = await getOfflineAudioObjectUrl(track.id);
+      if (offlineUrl) {
+        URL.revokeObjectURL(offlineUrl);
         await playHtmlAudioFallback(track, autoPlay);
         return;
       }
@@ -814,8 +924,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (!audio) return;
-    if (!currentTrack.previewUrl) {
-      setPlaybackNotice("No direct audio preview — use YT Music or Full Video.");
+    if (!audio.src && !currentTrack.previewUrl) {
+      setPlaybackNotice("No direct audio preview — use YT Music or Source link.");
       return;
     }
     if (isPlaying) {
@@ -982,6 +1092,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setExpanded,
         setQueueOpen,
         toggleYouTubeMode,
+        soundLab,
+        updateSoundLab,
+        applySoundLabPreset,
       }}
     >
       {children}

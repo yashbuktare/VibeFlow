@@ -72,7 +72,7 @@ export type PartyMoodSlug =
   | "workout-session"
   | "retro-night";
 
-export type ProviderType = "itunes" | "youtube" | "spotify" | "audius";
+export type ProviderType = "itunes" | "youtube" | "spotify" | "audius" | "local";
 
 export interface Track {
   id: string;
@@ -202,6 +202,13 @@ export interface PartyParticipant {
   lastSeenAt: string;
 }
 
+export interface PartyReaction {
+  id: string;
+  emoji: string;
+  senderName: string;
+  createdAt: string;
+}
+
 export interface PartySession {
   id: string;
   code: string;
@@ -222,6 +229,7 @@ export interface PartySession {
   };
   queue: PartyQueueItem[];
   participants: PartyParticipant[];
+  reactions?: PartyReaction[];
   createdAt: string;
   updatedAt: string;
 }

@@ -1,23 +1,25 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
+  Disc3,
   Flame,
   History,
   Play,
   Radio,
   Sparkles,
+  User,
   Wand2,
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 import { TrackCard } from "@/components/player/TrackCard";
-import { DECADES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import type { HomeSection } from "@/lib/music/catalog";
 import type { ListeningHistoryEntry, Track } from "@/types/music";
 
@@ -76,6 +78,45 @@ export function HomeClient({ initialSections }: HomeClientProps) {
   };
 
   const heroTrack = currentTrack || sections[0]?.tracks[0];
+
+  const featuredArtists = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; artworkUrl: string; language: string }>();
+    for (const s of sections) {
+      for (const t of s.tracks) {
+        if (t.artistId && !map.has(t.artistId)) {
+          map.set(t.artistId, {
+            id: t.artistId,
+            name: t.artistName,
+            artworkUrl: t.artworkUrl,
+            language: t.language,
+          });
+        }
+        if (map.size >= 12) break;
+      }
+      if (map.size >= 12) break;
+    }
+    return [...map.values()];
+  }, [sections]);
+
+  const popularAlbums = useMemo(() => {
+    const map = new Map<string, { id: string; title: string; artistName: string; artworkUrl: string; releaseYear: number }>();
+    for (const s of sections) {
+      for (const t of s.tracks) {
+        if (t.albumId && !map.has(t.albumId)) {
+          map.set(t.albumId, {
+            id: t.albumId,
+            title: t.albumTitle,
+            artistName: t.artistName,
+            artworkUrl: t.artworkUrl,
+            releaseYear: t.releaseYear,
+          });
+        }
+        if (map.size >= 12) break;
+      }
+      if (map.size >= 12) break;
+    }
+    return [...map.values()];
+  }, [sections]);
 
   return (
     <div className="space-y-14 pb-12">
@@ -362,6 +403,95 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             ))}
           </div>
         </section>
+
+        {/* BROWSE BY GENRE */}
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-xl font-bold text-white">Browse by Genre</h2>
+            <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+              Explore Genres →
+            </Link>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {GENRES.map((g) => (
+              <Link
+                key={g.slug}
+                href={`/discover?genre=${g.slug}`}
+                className="px-4 py-2 rounded-full bg-white/[0.04] hover:bg-pink-600/20 border border-white/10 hover:border-pink-400/50 text-xs font-semibold text-zinc-200 transition"
+              >
+                {g.name}
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* FEATURED ARTISTS */}
+        {featuredArtists.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <User className="w-4 h-4 text-purple-400" />
+                Featured Artists
+              </h2>
+              <Link href="/search" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+                Search Artists →
+              </Link>
+            </div>
+            <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+              {featuredArtists.map((artist) => (
+                <Link
+                  key={artist.id}
+                  href={`/artist/${encodeURIComponent(artist.id)}`}
+                  className="w-32 sm:w-36 shrink-0 snap-start glass-panel rounded-2xl p-3 text-center hover:border-purple-400/50 transition group"
+                >
+                  <img
+                    src={artist.artworkUrl || "/icon.svg"}
+                    alt={artist.name}
+                    loading="lazy"
+                    className="w-24 h-24 rounded-full object-cover mx-auto border border-white/10 group-hover:scale-105 transition"
+                  />
+                  <p className="text-xs font-bold text-white truncate mt-2.5">{artist.name}</p>
+                  <p className="text-[11px] text-zinc-400 capitalize truncate">{artist.language}</p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* POPULAR ALBUMS */}
+        {popularAlbums.length > 0 && (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <Disc3 className="w-4 h-4 text-pink-400" />
+                Popular Albums
+              </h2>
+              <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+                Browse Albums →
+              </Link>
+            </div>
+            <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
+              {popularAlbums.map((album) => (
+                <Link
+                  key={album.id}
+                  href={`/album/${encodeURIComponent(album.id)}`}
+                  className="w-40 sm:w-44 shrink-0 snap-start glass-panel rounded-2xl p-3 hover:border-pink-400/40 transition group"
+                >
+                  <img
+                    src={album.artworkUrl || "/icon.svg"}
+                    alt={album.title}
+                    loading="lazy"
+                    className="w-full aspect-square rounded-xl object-cover border border-white/10 group-hover:scale-[1.03] transition"
+                  />
+                  <p className="text-xs font-bold text-white truncate mt-2.5">{album.title}</p>
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    {album.artistName} • {album.releaseYear}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* CURATED LIVE CATALOG ROWS */}
         {sections.map((section) => (

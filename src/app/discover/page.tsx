@@ -2,7 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Compass, Play, Sparkles, Wand2 } from "lucide-react";
+import { Compass, Disc3, Globe2, Play, Radio, Shuffle, Sparkles, Wand2 } from "lucide-react";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import { TrackCard } from "@/components/player/TrackCard";
 import { usePlayer } from "@/context/PlayerContext";
@@ -33,6 +33,16 @@ function DiscoverContent() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [smartSaved, setSmartSaved] = useState<string | null>(null);
+  const [regionTab, setRegionTab] = useState<"india" | "world">("india");
+
+  const activeDecadeMeta = DECADES.find((d) => d.slug === decade) || null;
+  const activeLanguageMeta = LANGUAGES.find((l) => l.slug === language) || null;
+
+  const tuneTimeMachineRadio = () => {
+    if (tracks.length === 0) return;
+    const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+    playTrack(shuffled[0], shuffled, `radio:${decade || "all"}:${language || "all"}`);
+  };
 
   const loadTracks = useCallback(
     async (d: string, l: string, g: string, fOnly: boolean, pageNum = 0, append = false) => {
@@ -149,6 +159,99 @@ function DiscoverContent() {
           {smartSaved}
         </div>
       )}
+
+      {/* Time-Machine Radio + State/Scene Atlas */}
+      <div
+        className={`rounded-3xl border border-white/15 p-6 bg-gradient-to-br ${
+          activeDecadeMeta?.gradient || "from-purple-900/50 via-[#12121d] to-emerald-950/40"
+        } space-y-5 shadow-xl`}
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#1ED760]">
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+              Time-Machine Radio • {activeDecadeMeta ? activeDecadeMeta.label : "1930–2026 Endless"}
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
+              <Disc3 className="w-5 h-5 text-white/80" />
+              {activeDecadeMeta
+                ? `${activeDecadeMeta.shortLabel}${activeLanguageMeta ? ` • ${activeLanguageMeta.name}` : ""}`
+                : activeLanguageMeta
+                ? `${activeLanguageMeta.name} (${activeLanguageMeta.regionLabel})`
+                : "Spin Any Era & Indian State Dial"}
+            </h2>
+            <p className="text-xs text-zinc-200/80 max-w-2xl">
+              {activeDecadeMeta?.tagline ||
+                "Jump from 1950s vinyl classics & 90s Bollywood cassettes to 2026 regional hits in one click."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={tracks.length === 0}
+              onClick={tuneTimeMachineRadio}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1ED760] hover:bg-[#1fdf64] text-black text-xs font-extrabold transition disabled:opacity-50"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              Tune Radio Station
+            </button>
+            <div className="inline-flex rounded-full bg-black/40 border border-white/15 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setRegionTab("india")}
+                className={`px-3 py-1 rounded-full font-semibold transition ${
+                  regionTab === "india" ? "bg-white text-black" : "text-zinc-300"
+                }`}
+              >
+                India States
+              </button>
+              <button
+                type="button"
+                onClick={() => setRegionTab("world")}
+                className={`px-3 py-1 rounded-full font-semibold transition inline-flex items-center gap-1 ${
+                  regionTab === "world" ? "bg-white text-black" : "text-zinc-300"
+                }`}
+              >
+                <Globe2 className="w-3 h-3" /> World
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Regional State / World Grid */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+          {LANGUAGES.filter((l) => l.regionGroup === regionTab).map((l) => {
+            const active = language === l.slug;
+            return (
+              <button
+                key={l.slug}
+                type="button"
+                onClick={() => {
+                  const next = active ? "" : l.slug;
+                  setLanguage(next);
+                  syncUrl(decade, next, genre);
+                }}
+                className={`p-2.5 rounded-2xl border text-left transition ${
+                  active
+                    ? "bg-white text-black border-white shadow-lg"
+                    : "bg-black/30 hover:bg-black/50 border-white/10 text-white"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold truncate">{l.name}</span>
+                  <span className={`text-[10px] ${active ? "text-zinc-700" : "text-zinc-400"}`}>
+                    {l.nativeName}
+                  </span>
+                </div>
+                <p className={`text-[10px] truncate mt-0.5 ${active ? "text-zinc-600" : "text-zinc-400"}`}>
+                  {l.regionLabel}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Filters Panel */}
       <div className="glass-panel rounded-3xl p-5 space-y-5">

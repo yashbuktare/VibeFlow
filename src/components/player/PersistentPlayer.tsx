@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   ChevronDown,
+  CloudRain,
+  Download,
   ExternalLink,
   Heart,
   ListMusic,
@@ -18,6 +20,8 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sliders,
+  Sparkles,
   Trash2,
   Video,
   Volume2,
@@ -31,6 +35,22 @@ import { useOAuthPopup } from "@/lib/auth/useOAuthPopup";
 import { OAuthBrandButton, OAuthBrandLogo } from "@/components/auth/OAuthBrandButton";
 import { loadAppSettings } from "@/lib/settings/appSettings";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
+import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
+import {
+  SOUND_LAB_PRESETS,
+  type AmbientScene,
+} from "@/lib/audio/soundLabEngine";
+import {
+  extractAlbumAura,
+  fallbackAuraFromSeed,
+  type AlbumAura,
+} from "@/lib/ui/albumAura";
+import {
+  cacheOfflineLyrics,
+  getCachedOfflineLyrics,
+  isTrackSavedOffline,
+  saveStreamTrackOffline,
+} from "@/lib/offline/offlineVault";
 
 interface SyncedVariant {
   id: string;
@@ -140,6 +160,9 @@ export function PersistentPlayer() {
     removeFromQueue,
     clearQueue,
     toggleYouTubeMode,
+    soundLab,
+    updateSoundLab,
+    applySoundLabPreset,
   } = usePlayer();
 
   const { isSongFavorited, toggleFavoriteSong, enabledOAuthProviders, refreshAuth, refreshLibrary } =
@@ -155,8 +178,12 @@ export function PersistentPlayer() {
     },
     onError: (msg) => setOauthModalError(msg),
   });
-  const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "queue">("artwork");
+  const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "sound" | "queue">("artwork");
   const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
+  const [lyricScriptMode, setLyricScriptMode] = useState<"original" | "romanized" | "both">("both");
+  const [aura, setAura] = useState<AlbumAura>(() => fallbackAuraFromSeed("VibeFlow"));
+  const [offlineSaved, setOfflineSaved] = useState(false);
+  const [savingOffline, setSavingOffline] = useState(false);
 
   useEffect(() => {
     if (isExpanded && loadAppSettings().autoShowLyrics) {
@@ -212,6 +239,22 @@ export function PersistentPlayer() {
       : 0;
 
   useEffect(() => {
+    if (!currentTrack) return;
+    let cancelled = false;
+    void extractAlbumAura(currentTrack.artworkUrl, `${currentTrack.title}-${currentTrack.artistName}`).then(
+      (extracted) => {
+        if (!cancelled) setAura(extracted);
+      }
+    );
+    void isTrackSavedOffline(currentTrack.id).then((saved) => {
+      if (!cancelled) setOfflineSaved(saved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack]);
+
+  useEffect(() => {
     if (!currentTrack || !isExpanded || activeTab !== "lyrics") return;
     let cancelled = false;
     setLyrics({ loading: true, plain: null, synced: null, syncedVariants: [] });
@@ -227,17 +270,33 @@ export function PersistentPlayer() {
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled) {
-          setLyrics({
-            loading: false,
+          const payload = {
             plain: data.plainLyrics || null,
             synced: data.syncedLyrics || null,
             syncedVariants: data.syncedVariants || [],
             source: data.source,
-          });
+          };
+          setLyrics({ loading: false, ...payload });
+          if (payload.plain || payload.synced) {
+            cacheOfflineLyrics(currentTrack.id, {
+              plainLyrics: payload.plain,
+              syncedLyrics: payload.synced,
+              source: payload.source,
+            });
+          }
         }
       })
       .catch(() => {
-        if (!cancelled) setLyrics({ loading: false, plain: null, synced: null, syncedVariants: [] });
+        if (!cancelled) {
+          const cached = getCachedOfflineLyrics(currentTrack.id);
+          setLyrics({
+            loading: false,
+            plain: cached?.plainLyrics || null,
+            synced: cached?.syncedLyrics || null,
+            syncedVariants: [],
+            source: cached ? `${cached.source || "Offline Cache"} (Offline)` : undefined,
+          });
+        }
       });
     return () => {
       cancelled = true;
@@ -372,15 +431,21 @@ export function PersistentPlayer() {
             transition={{ duration: 0.25 }}
             className="fixed inset-0 z-50 bg-[#06060b]/95 backdrop-blur-2xl flex flex-col overflow-y-auto"
           >
-            {/* Ambient backdrop */}
-            <div className="pointer-events-none fixed inset-0 overflow-hidden">
-              <div className="absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-purple-600/20 blur-[140px]" />
-              <div className="absolute bottom-0 right-1/4 h-96 w-96 rounded-full bg-pink-600/20 blur-[140px]" />
+            {/* Dynamic Album-Art Living Aura backdrop */}
+            <div className="pointer-events-none fixed inset-0 overflow-hidden transition-colors duration-700">
+              <div
+                className="absolute -top-40 left-1/4 h-[28rem] w-[28rem] rounded-full blur-[150px] transition-colors duration-700"
+                style={{ backgroundColor: aura.primary }}
+              />
+              <div
+                className="absolute bottom-0 right-1/4 h-[26rem] w-[26rem] rounded-full blur-[150px] transition-colors duration-700"
+                style={{ backgroundColor: aura.secondary }}
+              />
             </div>
 
             <div className="relative z-10 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 flex-1 flex flex-col">
               {/* Header */}
-              <div className="flex items-center justify-between gap-4 mb-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                 <button
                   onClick={() => setExpanded(false)}
                   className="inline-flex items-center gap-2 px-3 py-2 rounded-full bg-white/5 hover:bg-white/10 text-sm text-zinc-200 transition"
@@ -390,17 +455,21 @@ export function PersistentPlayer() {
                 </button>
 
                 <div className="flex items-center gap-1 rounded-full bg-white/5 p-1">
-                  {(["artwork", "lyrics", "queue"] as const).map((tab) => (
+                  {(["artwork", "lyrics", "sound", "queue"] as const).map((tab) => (
                     <button
                       key={tab}
                       onClick={() => setActiveTab(tab)}
-                      className={`px-4 py-1.5 rounded-full text-xs font-medium capitalize transition ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium capitalize transition ${
                         activeTab === tab
                           ? "bg-gradient-to-r from-purple-600 to-pink-600 text-white"
                           : "text-zinc-400 hover:text-white"
                       }`}
                     >
-                      {tab === "queue" ? `Queue (${queue.length})` : tab}
+                      {tab === "queue"
+                        ? `Queue (${queue.length})`
+                        : tab === "sound"
+                        ? "Sound Lab"
+                        : tab}
                     </button>
                   ))}
                 </div>
@@ -672,12 +741,34 @@ export function PersistentPlayer() {
                             </div>
                           )}
 
-                          {/* Live Sync Controls + Version Switcher */}
+                          {/* Live Sync Controls + Script Switcher + Version Switcher */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
                             <span className="text-[11px] text-purple-300">
                               Synced Karaoke — tap any line to seek
                             </span>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {syncedLines.some((l) => hasNonLatinScript(l.text)) && (
+                                <select
+                                  aria-label="Lyrics script mode"
+                                  value={lyricScriptMode}
+                                  onChange={(e) =>
+                                    setLyricScriptMode(
+                                      e.target.value as "original" | "romanized" | "both"
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-[#1ED760]/15 border border-[#1ED760]/40 text-[11px] text-[#1ED760] font-semibold focus:outline-none"
+                                >
+                                  <option value="both" className="bg-zinc-900 text-white">
+                                    Original + Romanized
+                                  </option>
+                                  <option value="romanized" className="bg-zinc-900 text-white">
+                                    Romanized (Sing-Along)
+                                  </option>
+                                  <option value="original" className="bg-zinc-900 text-white">
+                                    Original Script Only
+                                  </option>
+                                </select>
+                              )}
                               {lyrics.syncedVariants && lyrics.syncedVariants.length > 1 && (
                                 <select
                                   aria-label="Lyric timing version"
@@ -732,6 +823,8 @@ export function PersistentPlayer() {
                           <div className="space-y-1.5">
                             {syncedLines.map((line, i) => {
                               const active = i === activeLyricIndex;
+                              const isIndicOrAsian = hasNonLatinScript(line.text);
+                              const roman = isIndicOrAsian ? transliterateToRoman(line.text) : "";
                               return (
                                 <button
                                   key={`${line.time}-${i}`}
@@ -746,21 +839,217 @@ export function PersistentPlayer() {
                                       : "text-zinc-300 hover:text-white"
                                   }`}
                                 >
-                                  {line.text}
+                                  {lyricScriptMode === "romanized" && roman ? (
+                                    <span>{roman}</span>
+                                  ) : (
+                                    <>
+                                      <span>{line.text}</span>
+                                      {lyricScriptMode === "both" && roman && (
+                                        <span className="block text-xs text-purple-300/80 font-normal mt-0.5">
+                                          {roman}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
                                 </button>
                               );
                             })}
                           </div>
                         </div>
                       ) : lyrics.plain ? (
-                        <pre className="whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed text-zinc-200">
-                          {lyrics.plain}
-                        </pre>
+                        <div className="space-y-3">
+                          {hasNonLatinScript(lyrics.plain) && (
+                            <div className="flex justify-end">
+                              <select
+                                aria-label="Lyrics script mode"
+                                value={lyricScriptMode}
+                                onChange={(e) =>
+                                  setLyricScriptMode(
+                                    e.target.value as "original" | "romanized" | "both"
+                                  )
+                                }
+                                className="px-2 py-1 rounded-lg bg-[#1ED760]/15 border border-[#1ED760]/40 text-[11px] text-[#1ED760] font-semibold focus:outline-none"
+                              >
+                                <option value="both" className="bg-zinc-900 text-white">
+                                  Original + Romanized
+                                </option>
+                                <option value="romanized" className="bg-zinc-900 text-white">
+                                  Romanized (Sing-Along)
+                                </option>
+                                <option value="original" className="bg-zinc-900 text-white">
+                                  Original Script Only
+                                </option>
+                              </select>
+                            </div>
+                          )}
+                          <pre className="whitespace-pre-wrap font-sans text-sm sm:text-base leading-relaxed text-zinc-200">
+                            {lyricScriptMode === "romanized"
+                              ? lyrics.plain
+                                  .split("\n")
+                                  .map((line) =>
+                                    hasNonLatinScript(line) ? transliterateToRoman(line) : line
+                                  )
+                                  .join("\n")
+                              : lyrics.plain}
+                          </pre>
+                        </div>
                       ) : (
                         <p className="text-sm text-zinc-400">
                           Lyrics are not currently available for this track via LRCLIB.
                         </p>
                       )}
+                    </div>
+                  )}
+
+                  {activeTab === "sound" && (
+                    <div className="glass-panel rounded-2xl p-6 space-y-5 max-h-[460px] overflow-y-auto">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-sm font-bold text-white">
+                          <Sliders className="w-4 h-4 text-[#1ED760]" />
+                          Sound Lab &amp; Ambient Mixer
+                        </div>
+                        {currentTrack.isFullTrack &&
+                          currentTrack.previewUrl &&
+                          currentTrack.provider !== "local" && (
+                            <button
+                              type="button"
+                              disabled={savingOffline || offlineSaved}
+                              onClick={async () => {
+                                setSavingOffline(true);
+                                try {
+                                  await saveStreamTrackOffline(currentTrack);
+                                  setOfflineSaved(true);
+                                } finally {
+                                  setSavingOffline(false);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition ${
+                                offlineSaved
+                                  ? "bg-[#1ED760]/20 text-[#1ED760] border border-[#1ED760]/40"
+                                  : "bg-white/10 hover:bg-white/15 text-white border border-white/15"
+                              }`}
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              {offlineSaved
+                                ? "Saved Offline"
+                                : savingOffline
+                                ? "Downloading..."
+                                : "Save Offline"}
+                            </button>
+                          )}
+                      </div>
+
+                      {/* Audio Speed / Mood Presets */}
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-purple-400" /> Playback Mood Preset
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {SOUND_LAB_PRESETS.map((p) => {
+                            const active = soundLab.preset === p.id;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => applySoundLabPreset(p.id)}
+                                className={`p-3 rounded-xl border text-left transition ${
+                                  active
+                                    ? "bg-purple-600/25 border-purple-400 text-white"
+                                    : "bg-white/[0.03] border-white/10 text-zinc-300 hover:bg-white/10"
+                                }`}
+                              >
+                                <p className="text-xs font-bold">{p.label}</p>
+                                <p className="text-[10px] text-zinc-400 mt-0.5">{p.desc}</p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Playback Speed Slider */}
+                      <div className="space-y-2 pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-white">
+                            Playback Tempo ({soundLab.playbackRate.toFixed(2)}x)
+                          </span>
+                          <label className="inline-flex items-center gap-1.5 text-zinc-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={soundLab.preservesPitch}
+                              onChange={(e) =>
+                                updateSoundLab({ preservesPitch: e.target.checked })
+                              }
+                              className="accent-[#1ED760]"
+                            />
+                            Preserve Pitch
+                          </label>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.75}
+                          max={1.25}
+                          step={0.02}
+                          value={soundLab.playbackRate}
+                          onChange={(e) =>
+                            updateSoundLab({ playbackRate: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-purple-500 cursor-pointer"
+                        />
+                      </div>
+
+                      {/* Ambient Overlay Mixer (Works over YouTube & HTML5 Audio!) */}
+                      <div className="space-y-3 pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+                            <CloudRain className="w-3.5 h-3.5 text-[#1ED760]" />
+                            Ambient Layer Mixer (Works with Any Song)
+                          </span>
+                          <span className="text-[11px] text-zinc-400">
+                            {Math.round(soundLab.ambientVolume * 100)}%
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {(
+                            [
+                              { id: "off", label: "Off" },
+                              { id: "rain", label: "Monsoon Rain" },
+                              { id: "vinyl", label: "Vinyl Crackle" },
+                              { id: "cafe", label: "Late-Night Cafe" },
+                              { id: "ocean", label: "Ocean Waves" },
+                            ] as Array<{ id: AmbientScene; label: string }>
+                          ).map((scene) => {
+                            const active = soundLab.ambientScene === scene.id;
+                            return (
+                              <button
+                                key={scene.id}
+                                type="button"
+                                onClick={() => updateSoundLab({ ambientScene: scene.id })}
+                                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                                  active
+                                    ? "bg-[#1ED760]/20 border-[#1ED760] text-[#1ED760]"
+                                    : "bg-white/5 border-white/10 text-zinc-300 hover:text-white"
+                                }`}
+                              >
+                                {scene.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {soundLab.ambientScene !== "off" && (
+                          <input
+                            type="range"
+                            min={0.05}
+                            max={0.65}
+                            step={0.02}
+                            value={soundLab.ambientVolume}
+                            onChange={(e) =>
+                              updateSoundLab({ ambientVolume: parseFloat(e.target.value) })
+                            }
+                            className="w-full accent-[#1ED760] cursor-pointer"
+                            aria-label="Ambient volume"
+                          />
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -888,12 +1177,18 @@ export function PersistentPlayer() {
       )}
 
       {/* Persistent Bottom Mini-Player */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0b14]/90 backdrop-blur-xl border-t border-white/10">
+      <div
+        className="fixed bottom-0 inset-x-0 z-40 bg-[#0b0b14]/90 backdrop-blur-xl border-t border-white/10 transition-colors duration-700"
+        style={{ boxShadow: `0 -10px 35px -12px ${aura.primary}` }}
+      >
         {/* Top thin progress bar */}
         <div className="h-1 w-full bg-white/10">
           <div
-            className="h-full bg-gradient-to-r from-pink-500 via-purple-500 to-blue-500 transition-all duration-200"
-            style={{ width: `${progressPct}%` }}
+            className="h-full transition-all duration-200"
+            style={{
+              width: `${progressPct}%`,
+              background: `linear-gradient(90deg, ${aura.accent}, #1ED760)`,
+            }}
           />
         </div>
 
@@ -1019,7 +1314,22 @@ export function PersistentPlayer() {
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3">
+            <button
+              onClick={() => {
+                setActiveTab("sound");
+                setExpanded(true);
+              }}
+              className={`p-2 rounded-full transition ${
+                soundLab.ambientScene !== "off" || soundLab.preset !== "studio"
+                  ? "bg-[#1ED760]/20 text-[#1ED760]"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+              aria-label="Open Sound Lab"
+              title="Sound Lab & Ambient Mixer"
+            >
+              <Sliders className="w-4 h-4" />
+            </button>
             <button
               onClick={() => setQueueOpen(!isQueueOpen)}
               className={`p-2 rounded-full transition ${

@@ -3,7 +3,18 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db/repository";
 import { generatePartyQueue } from "@/lib/music/catalog";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
-import type { PartyMoodSlug, Track } from "@/types/music";
+import type { PartyMoodSlug, PartyReaction, Track } from "@/types/music";
+
+const recentReactionsByCode = new Map<string, PartyReaction[]>();
+
+function getFreshReactions(code: string): PartyReaction[] {
+  const cutoff = Date.now() - 12000;
+  const list = (recentReactionsByCode.get(code.toUpperCase()) || []).filter(
+    (r) => new Date(r.createdAt).getTime() >= cutoff
+  );
+  recentReactionsByCode.set(code.toUpperCase(), list);
+  return list;
+}
 
 export async function GET(
   _req: NextRequest,
@@ -14,7 +25,7 @@ export async function GET(
   if (!party) {
     return NextResponse.json({ error: "Party room not found" }, { status: 404 });
   }
-  return NextResponse.json({ party });
+  return NextResponse.json({ party: { ...party, reactions: getFreshReactions(code) } });
 }
 
 export async function POST(
@@ -32,7 +43,8 @@ export async function POST(
       | "next"
       | "toggle_hook_mode"
       | "change_mood"
-      | "remove_queue_item";
+      | "remove_queue_item"
+      | "react";
     displayName?: string;
     token?: string;
     track?: Track;
@@ -40,6 +52,7 @@ export async function POST(
     delta?: 1 | -1;
     mood?: string;
     atmospherePrompt?: string;
+    emoji?: string;
   } | null;
 
   if (!body?.action) {
@@ -102,11 +115,26 @@ export async function POST(
       });
       break;
     }
+    case "react": {
+      const party = await db.getPartyByCode(code);
+      if (party) {
+        const list = getFreshReactions(code);
+        list.push({
+          id: `rx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          emoji: String(body.emoji || "🔥").slice(0, 8),
+          senderName: body.displayName?.trim() || user?.fullName || "Guest",
+          createdAt: new Date().toISOString(),
+        });
+        recentReactionsByCode.set(code.toUpperCase(), list.slice(-18));
+        updated = party;
+      }
+      break;
+    }
   }
 
   if (!updated) {
     return NextResponse.json({ error: "Party session not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ party: updated });
+  return NextResponse.json({ party: { ...updated, reactions: getFreshReactions(code) } });
 }

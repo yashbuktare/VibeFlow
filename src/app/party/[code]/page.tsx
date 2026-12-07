@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Flame,
+  Mic2,
   Pause,
   Play,
   Plus,
@@ -24,14 +25,30 @@ import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
+import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
-import type { PartySession, Track } from "@/types/music";
+import type { PartyReaction, PartySession, Track } from "@/types/music";
+
+function parsePartyLrc(synced: string | null): Array<{ time: number; text: string }> {
+  if (!synced) return [];
+  const lines: Array<{ time: number; text: string }> = [];
+  for (const raw of synced.split("\n")) {
+    const timestamps = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    if (!timestamps.length) continue;
+    const text = raw.replace(/\[(\d+):(\d+(?:\.\d+)?)\]/g, "").trim();
+    if (!text) continue;
+    for (const m of timestamps) {
+      lines.push({ time: parseInt(m[1], 10) * 60 + parseFloat(m[2]), text });
+    }
+  }
+  return lines.sort((a, b) => a.time - b.time);
+}
 
 export default function PartyRoomPage() {
   const params = useParams<{ code: string }>();
   const code = (params.code || "").toUpperCase();
   const { user } = useAuth();
-  const { playTrack, currentTrack, isPlaying, togglePlay } = usePlayer();
+  const { playTrack, currentTrack, isPlaying, togglePlay, currentTime } = usePlayer();
 
   const [party, setParty] = useState<PartySession | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,6 +66,11 @@ export default function PartyRoomPage() {
   const [copied, setCopied] = useState(false);
   const [moodUpdating, setMoodUpdating] = useState(false);
   const [followDj, setFollowDj] = useState(false);
+  const [crowdReactions, setCrowdReactions] = useState<PartyReaction[]>([]);
+  const [roomLyricsSynced, setRoomLyricsSynced] = useState<string | null>(null);
+  const [roomLyricsPlain, setRoomLyricsPlain] = useState<string | null>(null);
+  const [romanizeKaraoke, setRomanizeKaraoke] = useState(true);
+  const [karaokeOpen, setKaraokeOpen] = useState(true);
 
   // Remember active party room so TrackCards can send songs directly here
   useEffect(() => {
@@ -79,6 +101,9 @@ export default function PartyRoomPage() {
       if (res.ok) {
         const data = await res.json();
         setParty(data.party);
+        if (Array.isArray(data.party?.reactions)) {
+          setCrowdReactions(data.party.reactions);
+        }
         setNotFound(false);
       }
     } finally {
@@ -143,6 +168,51 @@ export default function PartyRoomPage() {
     return null;
   };
 
+  const partyTrackId = party?.currentTrack?.id;
+  const partyTrackTitle = party?.currentTrack?.title;
+  const partyTrackArtist = party?.currentTrack?.artistName;
+  const partyTrackAlbum = party?.currentTrack?.albumTitle;
+  const partyTrackDuration = party?.currentTrack?.durationMs
+    ? Math.round(party.currentTrack.durationMs / 1000)
+    : 0;
+
+  useEffect(() => {
+    if (!partyTrackTitle || !partyTrackArtist) {
+      setRoomLyricsSynced(null);
+      setRoomLyricsPlain(null);
+      return;
+    }
+    let cancelled = false;
+    const sp = new URLSearchParams({
+      title: partyTrackTitle,
+      artist: partyTrackArtist,
+      album: partyTrackAlbum || "",
+    });
+    if (partyTrackDuration > 35) sp.set("duration", String(partyTrackDuration));
+    fetch(`/api/music/lyrics?${sp.toString()}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled) {
+          setRoomLyricsSynced(d.syncedLyrics || null);
+          setRoomLyricsPlain(d.plainLyrics || null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [partyTrackId, partyTrackTitle, partyTrackArtist, partyTrackAlbum, partyTrackDuration]);
+
+  const sendReaction = async (emoji: string) => {
+    const localBurst: PartyReaction = {
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      emoji,
+      senderName: guestName || user?.fullName || "Guest",
+      createdAt: new Date().toISOString(),
+    };
+    setCrowdReactions((prev) => [...prev.slice(-14), localBurst]);
+    await sendPartyAction({ action: "react", emoji });
+  };
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guestName.trim()) return;
@@ -384,6 +454,41 @@ export default function PartyRoomPage() {
                     Skip
                   </button>
                 </div>
+
+                {/* Live Crowd Emoji Reactions */}
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                      Crowd Pulse
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {["🔥", "💜", "🎉", "🎤", "💃"].map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => void sendReaction(emoji)}
+                          className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 hover:scale-110 border border-white/10 text-base flex items-center justify-center transition"
+                          aria-label={`React ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {crowdReactions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 max-h-14 overflow-hidden">
+                      {crowdReactions.slice(-8).map((r) => (
+                        <span
+                          key={r.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-[11px] text-purple-100 animate-pulse"
+                        >
+                          <span>{r.emoji}</span>
+                          <span className="text-zinc-300">{r.senderName}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <p className="text-sm text-zinc-400 py-6 text-center">
@@ -391,6 +496,85 @@ export default function PartyRoomPage() {
               </p>
             )}
           </div>
+
+          {/* Live Shared Group Karaoke */}
+          {party.currentTrack && (roomLyricsSynced || roomLyricsPlain) && (
+            <div className="glass-panel rounded-3xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setKaraokeOpen((o) => !o)}
+                  className="text-sm font-bold text-white flex items-center gap-2"
+                >
+                  <Mic2 className="w-4 h-4 text-[#1ED760]" />
+                  Group Karaoke Screen
+                </button>
+                <div className="flex items-center gap-2">
+                  {hasNonLatinScript(roomLyricsSynced || roomLyricsPlain || "") && (
+                    <button
+                      type="button"
+                      onClick={() => setRomanizeKaraoke((v) => !v)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                        romanizeKaraoke
+                          ? "bg-[#1ED760]/15 border-[#1ED760]/40 text-[#1ED760]"
+                          : "bg-white/5 border-white/10 text-zinc-300"
+                      }`}
+                    >
+                      {romanizeKaraoke ? "Hinglish / Roman ON" : "Original Script"}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {karaokeOpen && (
+                <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                  {roomLyricsSynced ? (
+                    (() => {
+                      const lines = parsePartyLrc(roomLyricsSynced);
+                      const effectiveSec =
+                        currentTrack?.id === party.currentTrack.id
+                          ? currentTime
+                          : party.currentPositionSec;
+                      let activeIdx = -1;
+                      for (let i = 0; i < lines.length; i++) {
+                        if (lines[i].time <= effectiveSec + 0.15) activeIdx = i;
+                        else break;
+                      }
+                      return lines.map((line, i) => {
+                        const isActive = i === activeIdx;
+                        const roman =
+                          romanizeKaraoke && hasNonLatinScript(line.text)
+                            ? transliterateToRoman(line.text)
+                            : "";
+                        return (
+                          <p
+                            key={`${line.time}-${i}`}
+                            className={`text-xs sm:text-sm px-2.5 py-1 rounded-lg transition ${
+                              isActive
+                                ? "bg-[#1ED760]/20 text-white font-bold"
+                                : i < activeIdx
+                                ? "text-zinc-500"
+                                : "text-zinc-300"
+                            }`}
+                          >
+                            {line.text}
+                            {roman && (
+                              <span className="block text-[11px] text-purple-300/80 font-normal">
+                                {roman}
+                              </span>
+                            )}
+                          </p>
+                        );
+                      });
+                    })()
+                  ) : (
+                    <pre className="whitespace-pre-wrap font-sans text-xs text-zinc-300 leading-relaxed">
+                      {roomLyricsPlain}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Mood Switcher */}
           <div className="glass-panel rounded-3xl p-5 space-y-3">

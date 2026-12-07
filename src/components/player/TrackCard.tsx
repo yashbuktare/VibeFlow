@@ -195,7 +195,7 @@ export function TrackCard({
 
       <div className="mt-2.5 pt-2 border-t border-white/[0.05] flex items-center justify-between gap-2">
         <span className="text-[11px] capitalize text-zinc-500 truncate">
-          {track.language} {isFullPlayable ? "" : "• 30s"}
+          {track.language} • {isFullPlayable ? "Full" : "30s Preview"}
         </span>
         <div className="flex items-center gap-1 relative">
           <button

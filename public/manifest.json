@@ -1,11 +1,11 @@
 {
-  "name": "VibeFlow — Music Streaming & Party Platform",
+  "name": "VibeFlow — No-Aux Party Jukebox & Music Discovery",
   "short_name": "VibeFlow",
-  "description": "Discover music from 1990 to 2026 and host live No-Aux collaborative party sessions.",
+  "description": "Aux ki ladai khatam. Shared party jukebox & 1930–2026 music discovery.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#07070c",
-  "theme_color": "#7c3aed",
+  "background_color": "#0b0908",
+  "theme_color": "#ff6b2b",
   "orientation": "portrait-primary",
   "icons": [
     {

@@ -35,6 +35,7 @@ import { useOAuthPopup } from "@/lib/auth/useOAuthPopup";
 import { OAuthBrandButton, OAuthBrandLogo } from "@/components/auth/OAuthBrandButton";
 import { loadAppSettings } from "@/lib/settings/appSettings";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
+import { formatDisplayArtists } from "@/lib/music/metadataUtils";
 import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
 import {
   SOUND_LAB_PRESETS,
@@ -142,6 +143,7 @@ export function PersistentPlayer() {
     isExpanded,
     isQueueOpen,
     playbackNotice,
+    quotaExceeded,
     youtubeMode,
     authGateOpen,
     setAuthGateOpen,
@@ -160,6 +162,7 @@ export function PersistentPlayer() {
     removeFromQueue,
     clearQueue,
     toggleYouTubeMode,
+    retryFullTrack,
     soundLab,
     updateSoundLab,
     applySoundLabPreset,
@@ -180,7 +183,7 @@ export function PersistentPlayer() {
     onError: (msg) => setOauthModalError(msg),
   });
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "sound" | "queue">("artwork");
-  const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(false);
+  const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(true);
   const [lyricScriptMode, setLyricScriptMode] = useState<"original" | "romanized" | "both">("both");
   const [aura, setAura] = useState<AlbumAura>(() => fallbackAuraFromSeed("VibeFlow"));
   const [offlineSaved, setOfflineSaved] = useState(false);
@@ -188,7 +191,8 @@ export function PersistentPlayer() {
 
   useEffect(() => {
     if (isExpanded && loadAppSettings().autoShowLyrics) {
-      setActiveTab("lyrics");
+      const t = setTimeout(() => setActiveTab("lyrics"), 0);
+      return () => clearTimeout(t);
     }
   }, [isExpanded]);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -202,11 +206,14 @@ export function PersistentPlayer() {
   }>({ loading: false, plain: null, synced: null, syncedVariants: [] });
 
   useEffect(() => {
-    if (currentTrack?.id) {
-      setLyricOffsetSec(loadSavedLyricOffset(currentTrack.id));
-    } else {
-      setLyricOffsetSec(0);
-    }
+    const t = setTimeout(() => {
+      if (currentTrack?.id) {
+        setLyricOffsetSec(loadSavedLyricOffset(currentTrack.id));
+      } else {
+        setLyricOffsetSec(0);
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, [currentTrack?.id]);
 
   const adjustLyricOffset = (deltaSec: number | "reset") => {
@@ -258,7 +265,10 @@ export function PersistentPlayer() {
   useEffect(() => {
     if (!currentTrack || !isExpanded || activeTab !== "lyrics") return;
     let cancelled = false;
-    setLyrics({ loading: true, plain: null, synced: null, syncedVariants: [] });
+    const initTimer = setTimeout(
+      () => setLyrics({ loading: true, plain: null, synced: null, syncedVariants: [] }),
+      0
+    );
     const params = new URLSearchParams({
       title: currentTrack.title,
       artist: currentTrack.artistName,
@@ -301,13 +311,15 @@ export function PersistentPlayer() {
       });
     return () => {
       cancelled = true;
+      clearTimeout(initTimer);
     };
   }, [currentTrack, isExpanded, activeTab, targetLyricsDuration]);
 
-  const ytHostClass =
-    youtubeMode && isExpanded && showVideoInFullscreen
-      ? "fixed z-[60] top-24 left-4 right-4 lg:left-[max(2rem,calc(50%-34rem))] lg:right-[51%] aspect-video max-h-[380px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
-      : "fixed -bottom-64 -right-64 w-[200px] h-[200px] opacity-[0.001] pointer-events-none -z-10 overflow-hidden";
+  const ytHostClass = youtubeMode
+    ? isExpanded && showVideoInFullscreen
+      ? "fixed z-[60] top-24 left-4 right-4 lg:left-[max(2rem,calc(50%-34rem))] lg:right-[51%] aspect-video max-h-[380px] rounded-2xl overflow-hidden border border-[#ff6b2b]/40 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
+      : "fixed z-40 bottom-24 right-4 w-[260px] h-[200px] rounded-xl overflow-hidden border border-[#ff6b2b]/40 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
+    : "hidden";
 
   const authGateModal = authGateOpen ? (
     <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
@@ -460,9 +472,9 @@ export function PersistentPlayer() {
                     <button
                       key={tab}
                       onClick={() => setActiveTab(tab)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium capitalize transition ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold capitalize transition ${
                         activeTab === tab
-                          ? "bg-gradient-to-r from-purple-600 to-pink-600 text-white"
+                          ? "bg-gradient-to-r from-[#ff6b2b] to-amber-500 text-black"
                           : "text-zinc-400 hover:text-white"
                       }`}
                     >
@@ -530,17 +542,22 @@ export function PersistentPlayer() {
                     <motion.div
                       animate={{ scale: isPlaying ? 1 : 0.96 }}
                       transition={{ duration: 0.4 }}
-                      className="relative w-72 h-72 sm:w-96 sm:h-96 rounded-3xl overflow-hidden shadow-2xl neon-glow border border-white/10"
+                      className="relative w-72 h-72 sm:w-96 sm:h-96 rounded-full overflow-hidden shadow-2xl neon-glow border-4 border-[#ff6b2b]/40 p-2 bg-[#14110f]"
                     >
                       {currentTrack.artworkUrl ? (
                         <img
                           src={currentTrack.artworkUrl}
                           alt={currentTrack.title}
-                          className="w-full h-full object-cover"
+                          className={`w-full h-full rounded-full object-cover ${
+                            isPlaying ? "motion-safe:animate-[spin_18s_linear_infinite]" : ""
+                          }`}
                         />
                       ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-purple-700 to-pink-600" />
+                        <div className="w-full h-full rounded-full bg-gradient-to-br from-[#ff6b2b] to-amber-600" />
                       )}
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                        <div className="w-12 h-12 rounded-full bg-[#0b0908] border-2 border-[#ff6b2b]/60" />
+                      </div>
                     </motion.div>
                   )}
 
@@ -568,9 +585,9 @@ export function PersistentPlayer() {
                           <Link
                             href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
                             onClick={() => setExpanded(false)}
-                            className="hover:text-purple-400 transition font-medium"
+                            className="hover:text-[#ff6b2b] transition font-medium"
                           >
-                            {currentTrack.artistName}
+                            {formatDisplayArtists(currentTrack.artistName)}
                           </Link>
                           <span className="text-zinc-600">—</span>
                           <Link
@@ -584,8 +601,17 @@ export function PersistentPlayer() {
                       </div>
 
                       {playbackNotice && (
-                        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200">
-                          {playbackNotice}
+                        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-3">
+                          <span>{playbackNotice}</span>
+                          {quotaExceeded && (
+                            <button
+                              type="button"
+                              onClick={() => void retryFullTrack()}
+                              className="px-3 py-1 rounded-full bg-[#ff6b2b] text-black font-bold text-[11px] shrink-0"
+                            >
+                              Retry
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -598,7 +624,7 @@ export function PersistentPlayer() {
                           step={0.1}
                           value={currentTime}
                           onChange={(e) => seekTo(Number(e.target.value))}
-                          className="w-full accent-purple-500 cursor-pointer"
+                          className="w-full accent-[#ff6b2b] cursor-pointer"
                           aria-label="Seek audio position"
                         />
                         <div className="flex justify-between text-xs text-zinc-400 font-mono">
@@ -638,7 +664,7 @@ export function PersistentPlayer() {
                           </button>
                           <button
                             onClick={togglePlay}
-                            className="p-5 rounded-full bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-white shadow-lg shadow-purple-600/30 hover:scale-105 transition"
+                            className="p-5 rounded-full bg-gradient-to-r from-[#ff6b2b] to-amber-500 text-black shadow-lg shadow-orange-600/30 hover:scale-105 transition"
                             aria-label={isPlaying ? "Pause" : "Play"}
                           >
                             {isPlaying ? (
@@ -994,7 +1020,7 @@ export function PersistentPlayer() {
                           onChange={(e) =>
                             updateSoundLab({ playbackRate: parseFloat(e.target.value) })
                           }
-                          className="w-full accent-purple-500 cursor-pointer"
+                          className="w-full accent-[#ff6b2b] cursor-pointer"
                         />
                       </div>
 
@@ -1218,9 +1244,15 @@ export function PersistentPlayer() {
                 >
                   {currentTrack.title}
                 </button>
-                {isPreviewFallback && (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-black uppercase tracking-wider text-amber-300">
-                    30s Preview
+                {isPreviewFallback ? (
+                  <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-700/60 border border-zinc-500/40 text-[9px] font-bold uppercase tracking-wider text-zinc-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
+                    30s preview
+                  </span>
+                ) : (
+                  <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Full track
                   </span>
                 )}
               </div>
@@ -1229,10 +1261,10 @@ export function PersistentPlayer() {
                   href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
                   className="block text-xs text-zinc-400 truncate hover:text-white"
                 >
-                  {currentTrack.artistName}
+                  {formatDisplayArtists(currentTrack.artistName)}
                 </Link>
                 {currentTime > 0 && (
-                  <span className="md:hidden text-[10px] font-mono text-purple-300/90 shrink-0">
+                  <span className="md:hidden text-[10px] font-mono text-amber-300/90 shrink-0">
                     · {formatTime(currentTime)}/{formatTime(duration)}
                   </span>
                 )}

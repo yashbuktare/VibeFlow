@@ -59,6 +59,7 @@ const CLASSIC_FILM_YEAR_MAP: Array<[string, number]> = [
   ["sholay", 1975],
   ["kabhi kabhie", 1976],
   ["amar akbar anthony", 1977],
+  ["don 2", 2011],
   ["don", 1978],
   ["muqaddar ka sikandar", 1978],
   ["gol maal", 1979],
@@ -70,6 +71,7 @@ const CLASSIC_FILM_YEAR_MAP: Array<[string, number]> = [
   ["mr. india", 1987],
   ["qayamat se qayamat tak", 1988],
   ["maine pyar kiya", 1989],
+  ["aashiqui 2", 2013],
   ["aashiqui", 1990],
   ["saajan", 1991],
   ["roja", 1992],
@@ -99,7 +101,6 @@ const CLASSIC_FILM_YEAR_MAP: Array<[string, number]> = [
   ["om shanti om", 2007],
   ["jab we met", 2007],
   ["rockstar", 2011],
-  ["aashiqui 2", 2013],
   ["yeh jawaani hai deewani", 2013],
   ["tamasha", 2015],
   ["ae dil hai mushkil", 2016],
@@ -127,6 +128,12 @@ const CLASSIC_ARTIST_BASELINE_YEAR: Array<[string, number]> = [
   ["alka yagnik", 1996],
 ];
 
+function hasWholeFilmPhrase(text: string, cue: string): boolean {
+  const escaped = cue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Require strict non-alphanumeric/non-apostrophe boundaries so "don" never matches "don'u" or "london"
+  return new RegExp(`(?<![\\p{L}\\p{N}'])${escaped}(?![\\p{L}\\p{N}'])`, "iu").test(text);
+}
+
 /**
  * Resolves original song/film year instead of iTunes compilation re-upload year.
  */
@@ -145,9 +152,12 @@ export function extractOriginalYear(
     if (tagged >= 1930 && tagged <= rawYear) return tagged;
   }
 
-  // 2. Match iconic soundtracks even on re-issued digital soundtracks
-  for (const [filmCue, year] of CLASSIC_FILM_YEAR_MAP) {
-    if (combined.includes(filmCue) && rawYear >= year) {
+  // 2. Match iconic soundtracks with strict whole-phrase boundaries (ordered specific-before-generic)
+  const orderedCues = [...CLASSIC_FILM_YEAR_MAP].sort((a, b) => b[0].length - a[0].length);
+  for (const [filmCue, year] of orderedCues) {
+    // Very short single-word titles like "don" / "waqt" / "guide" / "taal" must appear in album/from context
+    const targetText = filmCue.length <= 5 ? album.toLowerCase() : combined;
+    if (hasWholeFilmPhrase(targetText, filmCue) && rawYear >= year) {
       return year;
     }
   }
@@ -182,14 +192,73 @@ export function normalizeBaseTitle(title: string): string {
     .toLowerCase();
 }
 
+export function decodeHtmlEntities(input: string): string {
+  if (!input || !input.includes("&")) return input;
+  return input
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">");
+}
+
+export function cleanMetadataText(input: string): string {
+  return decodeHtmlEntities(input).replace(/\s+/g, " ").trim();
+}
+
+const SPAM_TITLE_PATTERNS = [
+  /\bnon[\s-]?stop\b.*\bmix\b/i,
+  /\bmega[\s-]?mix\b/i,
+  /\bparty\s*mix\s*20\d\d\b/i,
+  /\baudio\s*jukebox\b/i,
+  /\bjukebox\b/i,
+  /\bkaraoke\s*(?:version|track)?\b/i,
+  /\bringtone\b/i,
+  /\bmade famous by\b/i,
+  /\btribute to\b/i,
+];
+
+export function isCompilationSpamTrack(title: string, artistName: string, queryHint = ""): boolean {
+  const qLower = queryHint.toLowerCase();
+  if (
+    qLower.includes("mix") ||
+    qLower.includes("jukebox") ||
+    qLower.includes("mashup") ||
+    qLower.includes("karaoke")
+  ) {
+    return false;
+  }
+  if (SPAM_TITLE_PATTERNS.some((rx) => rx.test(title))) {
+    return true;
+  }
+  // Drop absurd 8+ artist mega-medley credits unless user specifically searched a collaboration
+  const parts = splitIndividualArtists(artistName);
+  if (parts.length >= 8 && title.toLowerCase().includes("mix")) {
+    return true;
+  }
+  return false;
+}
+
+export function formatDisplayArtists(artistName: string, maxVisible = 3): string {
+  const parts = splitIndividualArtists(cleanMetadataText(artistName));
+  if (parts.length === 0) return cleanMetadataText(artistName) || "Unknown Artist";
+  if (parts.length <= maxVisible) return parts.join(", ");
+  return `${parts.slice(0, maxVisible).join(", ")} +${parts.length - maxVisible}`;
+}
+
 export function splitIndividualArtists(artistName: string): string[] {
-  const rawParts = artistName
-    .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b|\/)\s*/i)
+  const rawParts = cleanMetadataText(artistName)
+    .split(/\s*(?:,|&|\bfeat\.?(?!\w)|\bft\.?(?!\w)|\bwith\b|\bx\b|\/)\s*/i)
     .map((s) => s.trim())
     .filter((s) => {
       if (s.length < 2) return false;
       const low = s.toLowerCase();
-      return low !== "various artists" && low !== "unknown artist" && low !== "soundtrack";
+      return (
+        low !== "various artists" &&
+        low !== "unknown artist" &&
+        low !== "soundtrack" &&
+        low !== "original motion picture soundtrack"
+      );
     });
   return Array.from(new Set(rawParts));
 }

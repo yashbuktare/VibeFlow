@@ -69,6 +69,20 @@ export function MoodIcon({
           <path d="M7 18l1-3h8l1 3" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
+    case "lohri-night":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+          <path d="M12 3c2.5 3 4 5.5 4 8a4 4 0 1 1-8 0c0-1.6.7-3.1 1.6-4.5.3 1.4 1.1 2.2 2.4 2.5C11.7 6.8 11.7 4.9 12 3Z" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M5 19l14-3M5 16l14 3" strokeLinecap="round" />
+        </svg>
+      );
+    case "hostel-night":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className={className} aria-hidden="true">
+          <path d="M15 4l5 5-8.5 8.5a3.5 3.5 0 1 1-5-5L15 4Z" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M13 6l5 5M7 15l2 2" strokeLinecap="round" />
+        </svg>
+      );
     case "bollywood-night":
     case "punjabi-night":
     default:

@@ -431,7 +431,7 @@ export const PARTY_MOODS: PartyMoodMeta[] = [
   },
   {
     slug: "wedding-sangeet",
-    name: "Wedding Sangeet",
+    name: "Sangeet",
     emoji: "💍",
     description: "Baraat bangers, couple entries, mehendi & family dance-floor hits",
     energy: "Ceremony",
@@ -441,7 +441,7 @@ export const PARTY_MOODS: PartyMoodMeta[] = [
   },
   {
     slug: "navratri-garba",
-    name: "Navratri Garba",
+    name: "Garba / Navratri",
     emoji: "🪔",
     description: "Non-stop Gujarati dandiya beats, garba medleys & festive energy",
     energy: "High Spin",
@@ -450,18 +450,18 @@ export const PARTY_MOODS: PartyMoodMeta[] = [
     searchSeeds: ["falguni pathak garba", "chogada loveyatri", "dholida gangubai"],
   },
   {
-    slug: "diwali-night",
-    name: "Diwali Card Party",
-    emoji: "✨",
-    description: "Taash night grooves, chilled Desi acoustics & midnight celebratory drops",
-    energy: "Festive Mix",
-    gradient: "from-amber-500 via-yellow-600 to-stone-900",
-    defaultHookMode: false,
-    searchSeeds: ["bollywood festive hits", "arijit singh", "diljit dosanjh"],
+    slug: "lohri-night",
+    name: "Lohri",
+    emoji: "🔥",
+    description: "Bonfire dhol bangers, Punjabi folk anthems & bhangra sing-alongs",
+    energy: "Dhol Fire",
+    gradient: "from-orange-600 via-amber-500 to-red-800",
+    defaultHookMode: true,
+    searchSeeds: ["sundar mundriye lohri", "daler mehndi bhangra", "gur nalon ishq mitha"],
   },
   {
     slug: "holi-party",
-    name: "Holi Rang Barse",
+    name: "Holi",
     emoji: "🌈",
     description: "Balam Pichkari, Do Me a Favour & full-volume terrace rain-dance anthems",
     energy: "Peak Anthem",
@@ -470,8 +470,28 @@ export const PARTY_MOODS: PartyMoodMeta[] = [
     searchSeeds: ["balam pichkari", "badri ki dulhania", "rang barse amitabh"],
   },
   {
+    slug: "diwali-night",
+    name: "Diwali",
+    emoji: "✨",
+    description: "Taash night grooves, chilled Desi acoustics & midnight celebratory drops",
+    energy: "Festive Mix",
+    gradient: "from-amber-500 via-yellow-600 to-stone-900",
+    defaultHookMode: false,
+    searchSeeds: ["bollywood festive hits", "arijit singh", "diljit dosanjh"],
+  },
+  {
+    slug: "hostel-night",
+    name: "Hostel Night",
+    emoji: "🎸",
+    description: "3 AM corridor sing-alongs, Lucky Ali, KK, Amit Trivedi & Desi hip-hop",
+    energy: "Wing Jam",
+    gradient: "from-amber-600 via-stone-800 to-zinc-950",
+    defaultHookMode: false,
+    searchSeeds: ["kk yaaron dosti", "lucky ali o sanam", "give me some sunshine 3 idiots"],
+  },
+  {
     slug: "ipl-match-night",
-    name: "IPL Match Night",
+    name: "IPL Night",
     emoji: "🏏",
     description: "Stadium roars, dhol drops & winning innings celebration bangers",
     energy: "Stadium Hype",
@@ -510,7 +530,9 @@ export function inferLanguage(
   const lower = songMetadataText.toLowerCase();
 
   // 1. Check explicit script characters in song/album title first
-  if (/[\u0980-\u09FF]/.test(songMetadataText)) return "bengali";
+  if (/[\u0980-\u09FF]/.test(songMetadataText)) {
+    return lower.includes("assam") || lower.includes("bihu") ? "assamese" : "bengali";
+  }
   if (/[\u0A00-\u0A7F]/.test(songMetadataText)) return "punjabi";
   if (/[\u0A80-\u0AFF]/.test(songMetadataText)) return "gujarati";
   if (/[\u0B00-\u0B7F]/.test(songMetadataText)) return "odia";
@@ -520,7 +542,22 @@ export function inferLanguage(
   if (/[\u0D00-\u0D7F]/.test(songMetadataText)) return "malayalam";
   if (/[\uAC00-\uD7A3]/.test(songMetadataText)) return "korean";
   if (/[\u3040-\u30FF]/.test(songMetadataText)) return "japanese";
-  if (/[\u0600-\u06FF]/.test(songMetadataText)) return "arabic";
+  if (/[\u0600-\u06FF]/.test(songMetadataText)) {
+    return lower.includes("urdu") || lower.includes("ghazal") || lower.includes("qawwali")
+      ? "urdu"
+      : "arabic";
+  }
+  if (/[\u0900-\u097F]/.test(songMetadataText)) {
+    if (lower.includes("marathi") || artistHintText.toLowerCase().includes("marathi")) return "marathi";
+    if (lower.includes("bhojpuri") || artistHintText.toLowerCase().includes("bhojpuri")) return "bhojpuri";
+    if (lower.includes("nepali") || artistHintText.toLowerCase().includes("nepali")) return "nepali";
+    if (lower.includes("sanskrit") || lower.includes("shloka")) return "sanskrit";
+    if (lower.includes("maithili")) return "maithili";
+    if (lower.includes("haryanvi")) return "haryanvi";
+    if (lower.includes("rajasthani")) return "rajasthani";
+    if (lower.includes("konkani")) return "konkani";
+    return "hindi";
+  }
 
   // 2. Specific regional / song-level language cues BEFORE broad Hindi/Punjabi defaults
   if (lower.includes("marathi") || lower.includes("sairat") || lower.includes("gulabi sadi") || lower.includes("natarang") || lower.includes("katyar")) return "marathi";
@@ -558,17 +595,22 @@ export function inferLanguage(
   // 3. Secondary check on artist/query hints ONLY when song metadata has no explicit language
   const hintLower = artistHintText.toLowerCase();
   if (hintLower) {
-    if (hintLower.includes("marathi") || hintLower.includes("ajay-atul") || hintLower.includes("sanju rathod")) return "marathi";
+    if (hintLower.includes("marathi") || hintLower.includes("ajay-atul") || hintLower.includes("ajay atul") || hintLower.includes("sanju rathod") || hintLower.includes("avadhoot gupte")) return "marathi";
     if (hintLower.includes("bhojpuri") || hintLower.includes("pawan singh") || hintLower.includes("khesari")) return "bhojpuri";
-    if (hintLower.includes("haryanvi") || hintLower.includes("sapna choudhary")) return "haryanvi";
+    if (hintLower.includes("haryanvi") || hintLower.includes("sapna choudhary") || hintLower.includes("renuka panwar")) return "haryanvi";
     if (hintLower.includes("odia") || hintLower.includes("humane sagar")) return "odia";
     if (hintLower.includes("assamese") || hintLower.includes("zubeen")) return "assamese";
-    if (hintLower.includes("bengali") || hintLower.includes("anupam roy")) return "bengali";
-    if (hintLower.includes("gujarati") || hintLower.includes("falguni pathak") || hintLower.includes("kirtidan")) return "gujarati";
-    if (hintLower.includes("tamil") || hintLower.includes("anirudh")) return "tamil";
-    if (hintLower.includes("telugu") || hintLower.includes("thaman") || hintLower.includes("devi sri prasad")) return "telugu";
-    if (hintLower.includes("punjabi") || hintLower.includes("dosanjh") || hintLower.includes("aujla") || hintLower.includes("dhillon") || hintLower.includes("moose")) return "punjabi";
-    if (hintLower.includes("hindi") || hintLower.includes("arijit") || hintLower.includes("pritam") || hintLower.includes("kumar sanu") || hintLower.includes("kishore kumar") || hintLower.includes("shreya ghoshal")) return "hindi";
+    if (hintLower.includes("bengali") || hintLower.includes("anupam roy") || hintLower.includes("rupam islam")) return "bengali";
+    if (hintLower.includes("gujarati") || hintLower.includes("falguni pathak") || hintLower.includes("kirtidan") || hintLower.includes("aditya gadhvi")) return "gujarati";
+    if (hintLower.includes("tamil") || hintLower.includes("anirudh") || hintLower.includes("yuvan") || hintLower.includes("harris jayaraj")) return "tamil";
+    if (hintLower.includes("telugu") || hintLower.includes("thaman") || hintLower.includes("devi sri prasad") || hintLower.includes("keeravaani")) return "telugu";
+    if (hintLower.includes("malayalam") || hintLower.includes("sushin shyam") || hintLower.includes("vineeth sreenivasan") || hintLower.includes("yesudas")) return "malayalam";
+    if (hintLower.includes("kannada") || hintLower.includes("ravi basrur") || hintLower.includes("arjun janya") || hintLower.includes("puneeth rajkumar")) return "kannada";
+    if (hintLower.includes("rajasthani") || hintLower.includes("mame khan") || hintLower.includes("swaroop khan")) return "rajasthani";
+    if (hintLower.includes("nepali") || hintLower.includes("sajjan raj") || hintLower.includes("bipul chettri")) return "nepali";
+    if (hintLower.includes("urdu") || hintLower.includes("nusrat fateh") || hintLower.includes("mehdi hassan") || hintLower.includes("jagjit singh")) return "urdu";
+    if (hintLower.includes("punjabi") || hintLower.includes("dosanjh") || hintLower.includes("aujla") || hintLower.includes("dhillon") || hintLower.includes("moose") || hintLower.includes("shubh") || hintLower.includes("b praak")) return "punjabi";
+    if (hintLower.includes("hindi") || hintLower.includes("arijit") || hintLower.includes("pritam") || hintLower.includes("kumar sanu") || hintLower.includes("kishore kumar") || hintLower.includes("shreya ghoshal") || hintLower.includes("mohammed rafi") || hintLower.includes("udit narayan") || hintLower.includes("sonu nigam")) return "hindi";
   }
 
   return fallback;

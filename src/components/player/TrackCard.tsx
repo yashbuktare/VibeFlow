@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { ExternalLink, Heart, ListPlus, Pause, Play, Plus, Radio } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
+import { splitIndividualArtists } from "@/lib/music/metadataUtils";
 import type { Track } from "@/types/music";
 
 interface TrackCardProps {
@@ -21,8 +22,13 @@ export function TrackCard({
   sourceContext = "discover",
   compact = false,
 }: TrackCardProps) {
-  const { currentTrack, isPlaying, playTrack, togglePlay, addToQueue, youtubeAvailable } = usePlayer();
-  const isFullPlayable = Boolean(track.isFullTrack || youtubeAvailable);
+  const { currentTrack, isPlaying, playTrack, togglePlay, addToQueue } = usePlayer();
+  const isFullPlayable = Boolean(
+    track.playbackType === "youtube_full" ||
+      track.playbackType === "audius_full" ||
+      track.isFullTrack ||
+      track.youtubeVideoId
+  );
   const { isSongFavorited, toggleFavoriteSong, playlists, refreshLibrary } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
@@ -30,12 +36,15 @@ export function TrackCard({
   const [sentToParty, setSentToParty] = useState(false);
 
   useEffect(() => {
-    try {
-      const code = localStorage.getItem("vibeflow_active_party");
-      if (code) setActivePartyCode(code);
-    } catch {
-      // ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        const code = localStorage.getItem("vibeflow_active_party");
+        if (code) setActivePartyCode(code);
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const handleSendToParty = async () => {
@@ -57,6 +66,17 @@ export function TrackCard({
 
   const isCurrent = currentTrack?.id === track.id;
   const favorited = isSongFavorited(track.id);
+  const resolvedArtists =
+    track.artists && track.artists.length > 0
+      ? track.artists.map((a) => ({ id: a.id, name: a.name }))
+      : splitIndividualArtists(track.artistName).map((name, idx, arr) => ({
+          id: arr.length === 1 && idx === 0 && track.artistId ? track.artistId : name,
+          name,
+        }));
+  const artistItems =
+    resolvedArtists.length > 0
+      ? resolvedArtists
+      : [{ id: track.artistId || track.artistName, name: track.artistName }];
 
   const handlePlay = () => {
     if (isCurrent) {
@@ -106,33 +126,42 @@ export function TrackCard({
         </button>
 
         <div className="min-w-0 flex-1">
-          <p className={`text-sm font-medium truncate ${isCurrent ? "text-purple-400" : "text-white"}`}>
+          <p className={`text-sm font-medium truncate ${isCurrent ? "text-[#ff6b2b]" : "text-white"}`}>
             {track.title}
           </p>
           <div className="flex items-center gap-1.5 text-xs text-zinc-400 truncate">
-            <Link
-              href={`/artist/${encodeURIComponent(track.artistId)}`}
-              className="hover:text-white truncate"
-            >
-              {track.artistName}
-            </Link>
+            <span className="truncate">
+              {artistItems.map((art, idx) => (
+                <React.Fragment key={`${track.id}-ca-${art.id}-${idx}`}>
+                  {idx > 0 && ", "}
+                  <Link
+                    href={`/artist/${encodeURIComponent(art.id)}`}
+                    className="hover:text-white"
+                  >
+                    {art.name}
+                  </Link>
+                </React.Fragment>
+              ))}
+            </span>
             <span>•</span>
             <span>{track.releaseYear}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             onClick={() => addToQueue(track)}
             title="Add to Queue"
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition"
+            aria-label={`Add ${track.title} to Queue`}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition"
           >
             <ListPlus className="w-4 h-4" />
           </button>
           <button
             onClick={() => void toggleFavoriteSong(track)}
             title="Favorite"
-            className={`p-1.5 rounded-lg transition ${
+            aria-label={`Favorite ${track.title}`}
+            className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg transition ${
               favorited ? "text-pink-400" : "text-zinc-400 hover:text-white"
             }`}
           >
@@ -182,20 +211,35 @@ export function TrackCard({
           {track.title}
         </h3>
         <div className="flex items-center gap-1.5 text-xs text-zinc-400 truncate mt-0.5">
-          <Link
-            href={`/artist/${encodeURIComponent(track.artistId)}`}
-            className="hover:text-white truncate"
-          >
-            {track.artistName}
-          </Link>
+          <span className="truncate">
+            {artistItems.map((art, idx) => (
+              <React.Fragment key={`${track.id}-a-${art.id}-${idx}`}>
+                {idx > 0 && ", "}
+                <Link
+                  href={`/artist/${encodeURIComponent(art.id)}`}
+                  className="hover:text-white"
+                >
+                  {art.name}
+                </Link>
+              </React.Fragment>
+            ))}
+          </span>
           <span>•</span>
           <span className="shrink-0">{track.releaseYear}</span>
         </div>
       </div>
 
       <div className="mt-2.5 pt-2 border-t border-white/[0.05] flex items-center justify-between gap-2">
-        <span className="text-[11px] capitalize text-zinc-500 truncate">
-          {track.language} • {isFullPlayable ? "Full" : "30s Preview"}
+        <span className="inline-flex items-center gap-1.5 text-[11px] capitalize text-zinc-400 truncate">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              isFullPlayable ? "bg-emerald-400" : "bg-zinc-500"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="truncate">
+            {track.language} • {isFullPlayable ? "Full track" : "30s preview"}
+          </span>
         </span>
         <div className="flex items-center gap-1 relative">
           <button
@@ -254,7 +298,7 @@ export function TrackCard({
                   <button
                     key={pl.id}
                     onClick={() => void handleAddToPlaylist(pl.id)}
-                    className="w-full text-left px-2 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-purple-600/30 truncate"
+                    className="w-full text-left px-2 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-[#ff6b2b]/25 truncate"
                   >
                     {pl.title}
                   </button>

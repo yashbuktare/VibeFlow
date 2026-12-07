@@ -21,8 +21,10 @@ export function useOAuthPopup({
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
-  onSuccessRef.current = onSuccess;
-  onErrorRef.current = onError;
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onErrorRef.current = onError;
+  }, [onSuccess, onError]);
 
   const stopWaiting = useCallback(() => {
     if (pollRef.current) {

@@ -34,13 +34,15 @@ function AuthContent() {
 
   useEffect(() => {
     const errParam = searchParams.get("error");
-    if (errParam) {
+    if (!errParam) return;
+    const t = setTimeout(() => {
       if (errParam.toLowerCase().includes("access_denied")) {
         setError("Sign-in was cancelled. Select another account or go back.");
       } else {
         setError(errParam);
       }
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, [searchParams]);
 
   const handleGoBack = () => {
@@ -153,18 +155,18 @@ function AuthContent() {
 
         {/* Brand Header */}
         <div className="text-center space-y-2.5">
-          <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#1DB954] via-emerald-500 to-purple-600 flex items-center justify-center mx-auto shadow-lg shadow-[#1DB954]/20">
+          <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#ff6b2b] to-amber-500 flex items-center justify-center mx-auto shadow-lg shadow-orange-600/25">
             <Disc3 className="w-7 h-7 text-black" />
           </div>
           <h1 className="text-3xl font-black tracking-tight text-white">
             {mode === "login"
-              ? "Log in to VibeFlow"
+              ? "Host Sign In — VibeFlow"
               : mode === "register"
-              ? "Sign up for free"
-              : "Passwordless Sign In"}
+              ? "Create Host Account"
+              : "Passwordless Host Sign In"}
           </h1>
           <p className="text-xs text-zinc-400">
-            Stream full-length songs, build playlists &amp; sync Party Rooms
+            Hosts sign in to save party history &amp; templates. Party guests never need an account.
           </p>
         </div>
 
@@ -313,7 +315,7 @@ function AuthContent() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 rounded-full bg-[#1ED760] hover:bg-[#1fdf64] active:scale-[0.99] text-sm font-extrabold text-black shadow-lg shadow-[#1DB954]/25 transition disabled:opacity-50"
+            className="w-full py-3.5 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] active:scale-[0.99] text-sm font-extrabold text-black shadow-lg shadow-orange-600/25 transition disabled:opacity-50"
           >
             {submitting
               ? "Please wait..."

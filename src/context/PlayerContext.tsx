@@ -81,6 +81,7 @@ interface PlayerContextValue {
   isExpanded: boolean;
   isQueueOpen: boolean;
   playbackNotice: string | null;
+  quotaExceeded: boolean;
   youtubeVideoId: string | null;
   youtubeMode: boolean;
   youtubeAvailable: boolean;
@@ -93,6 +94,7 @@ interface PlayerContextValue {
   authGateOpen: boolean;
   setAuthGateOpen: (open: boolean) => void;
   registerYtContainer: (el: HTMLDivElement | null) => void;
+  registerTrackEndedHandler: (handler: (() => void) | null) => void;
   playTrack: (
     track: Track,
     newQueue?: Track[],
@@ -113,6 +115,7 @@ interface PlayerContextValue {
   setExpanded: (open: boolean) => void;
   setQueueOpen: (open: boolean) => void;
   toggleYouTubeMode: () => Promise<void>;
+  retryFullTrack: () => Promise<void>;
   soundLab: SoundLabState;
   updateSoundLab: (patch: Partial<SoundLabState>) => void;
   applySoundLabPreset: (preset: SoundLabPreset) => void;
@@ -153,6 +156,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const currentTimeRef = useRef<number>(0);
   const durationRef = useRef<number>(30);
   const nextTrackRef = useRef<() => void>(() => {});
+  const partyTrackEndedRef = useRef<(() => void) | null>(null);
+  const currentSourceContextRef = useRef<string>("discover");
   const currentTrackRef = useRef<Track | null>(null);
   const offlineBlobUrlRef = useRef<string | null>(null);
 
@@ -171,6 +176,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [isExpanded, setExpanded] = useState(false);
   const [isQueueOpen, setQueueOpen] = useState(false);
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [youtubeVideoId, setYoutubeVideoId] = useState<string | null>(null);
   const [youtubeMode, setYoutubeMode] = useState(false);
   const [youtubeAvailable, setYoutubeAvailable] = useState(false);
@@ -183,43 +189,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (user) {
-      setAuthGateOpen(false);
+      const t = setTimeout(() => setAuthGateOpen(false), 0);
+      return () => clearTimeout(t);
     }
   }, [user]);
 
-  const checkGuestPlaybackAllowed = useCallback(
-    (trackId: string): boolean => {
-      if (user) return true;
-      try {
-        const firstId = localStorage.getItem("vibeflow_guest_song_id");
-        if (!firstId) {
-          localStorage.setItem("vibeflow_guest_song_id", trackId);
-          return true;
-        }
-        if (firstId === trackId) {
-          return true;
-        }
-      } catch {
-        return true;
-      }
-
-      audioRef.current?.pause();
-      try {
-        ytPlayerRef.current?.pauseVideo();
-      } catch {
-        // ignore
-      }
-      setIsPlaying(false);
-      setAuthGateOpen(true);
-      return false;
-    },
-    [user]
-  );
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
-  currentTrackRef.current = currentTrack;
-  currentTimeRef.current = currentTime;
-  durationRef.current = duration;
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+    currentTimeRef.current = currentTime;
+    durationRef.current = duration;
+  }, [currentTrack, currentTime, duration]);
 
   useEffect(() => {
     fetch("/api/health")
@@ -229,7 +210,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     const spToken = getStoredSpotifyToken();
     if (spToken) {
-      setSpotifyConnected(true);
+      const spTimer = setTimeout(() => setSpotifyConnected(true), 0);
       void loadSpotifyWebPlaybackSdk().then(() => {
         const SpotifyGlobal = (window as unknown as {
           Spotify?: {
@@ -257,6 +238,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         });
         void player.connect();
       });
+      return () => clearTimeout(spTimer);
     }
   }, []);
 
@@ -275,11 +257,42 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const fadeOutCurrentAudio = useCallback(async () => {
-    const ms = Math.min(2500, Math.max(0, crossfadeSec * 280));
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const ms = prefersReduced ? 0 : Math.min(2500, Math.max(0, crossfadeSec * 250));
     if (ms < 150 || isMuted) return;
     const steps = 6;
     const stepMs = Math.floor(ms / steps);
     for (let i = steps - 1; i >= 0; i--) {
+      const ratio = i / steps;
+      if (audioRef.current) audioRef.current.volume = Math.max(0, volume * ratio);
+      try {
+        ytPlayerRef.current?.setVolume(Math.round(volume * ratio * 100));
+      } catch {
+        // ignore
+      }
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+  }, [crossfadeSec, isMuted, volume]);
+
+  const fadeInCurrentAudio = useCallback(async () => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const ms = prefersReduced ? 0 : Math.min(2200, Math.max(0, crossfadeSec * 220));
+    if (ms < 150 || isMuted) {
+      if (audioRef.current) audioRef.current.volume = isMuted ? 0 : volume;
+      try {
+        ytPlayerRef.current?.setVolume(isMuted ? 0 : Math.round(volume * 100));
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const steps = 6;
+    const stepMs = Math.floor(ms / steps);
+    for (let i = 1; i <= steps; i++) {
       const ratio = i / steps;
       if (audioRef.current) audioRef.current.volume = Math.max(0, volume * ratio);
       try {
@@ -318,52 +331,55 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   // Hydrate persisted queue, track, and exact playback position
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          queue?: Track[];
-          currentIndex?: number;
-          volume?: number;
-          currentTime?: number;
-          duration?: number;
-          youtubeVideoId?: string | null;
-        };
-        if (Array.isArray(parsed.queue) && parsed.queue.length > 0) {
-          const validIdx =
-            typeof parsed.currentIndex === "number" &&
-            parsed.currentIndex >= 0 &&
-            parsed.currentIndex < parsed.queue.length
-              ? parsed.currentIndex
-              : 0;
-          const resumedTrack = parsed.queue[validIdx];
-          setQueue(parsed.queue);
-          setCurrentIndex(validIdx);
+    const t = setTimeout(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            queue?: Track[];
+            currentIndex?: number;
+            volume?: number;
+            currentTime?: number;
+            duration?: number;
+            youtubeVideoId?: string | null;
+          };
+          if (Array.isArray(parsed.queue) && parsed.queue.length > 0) {
+            const validIdx =
+              typeof parsed.currentIndex === "number" &&
+              parsed.currentIndex >= 0 &&
+              parsed.currentIndex < parsed.queue.length
+                ? parsed.currentIndex
+                : 0;
+            const resumedTrack = parsed.queue[validIdx];
+            setQueue(parsed.queue);
+            setCurrentIndex(validIdx);
 
-          const savedDuration =
-            typeof parsed.duration === "number" && parsed.duration > 0
-              ? parsed.duration
-              : resumedTrack?.durationMs
-              ? Math.round(resumedTrack.durationMs / 1000)
-              : 30;
-          setDuration(savedDuration);
+            const savedDuration =
+              typeof parsed.duration === "number" && parsed.duration > 0
+                ? parsed.duration
+                : resumedTrack?.durationMs
+                ? Math.round(resumedTrack.durationMs / 1000)
+                : 30;
+            setDuration(savedDuration);
 
-          if (typeof parsed.currentTime === "number" && parsed.currentTime > 0) {
-            const clampedTime = Math.min(parsed.currentTime, savedDuration);
-            setCurrentTime(clampedTime);
-            pendingStartSecRef.current = clampedTime;
+            if (typeof parsed.currentTime === "number" && parsed.currentTime > 0) {
+              const clampedTime = Math.min(parsed.currentTime, savedDuration);
+              setCurrentTime(clampedTime);
+              pendingStartSecRef.current = clampedTime;
+            }
+            if (parsed.youtubeVideoId) {
+              setYoutubeVideoId(parsed.youtubeVideoId);
+            }
           }
-          if (parsed.youtubeVideoId) {
-            setYoutubeVideoId(parsed.youtubeVideoId);
-          }
+          if (typeof parsed.volume === "number") setVolumeState(parsed.volume);
         }
-        if (typeof parsed.volume === "number") setVolumeState(parsed.volume);
+      } catch {
+        // Ignore storage errors
+      } finally {
+        setHydrated(true);
       }
-    } catch {
-      // Ignore storage errors
-    } finally {
-      setHydrated(true);
-    }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   // Cross-device fallback: when logged in with no local queue, load most recent track from history
@@ -398,11 +414,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     if (!isPlaying) {
-      persistPlayerSnapshot(currentTime);
-      return;
+      const t = setTimeout(() => persistPlayerSnapshot(currentTime), 0);
+      return () => clearTimeout(t);
     }
     if (Date.now() - lastSavedTimeRef.current >= 1500) {
-      persistPlayerSnapshot(currentTime);
+      const t = setTimeout(() => persistPlayerSnapshot(currentTime), 0);
+      return () => clearTimeout(t);
     }
   }, [currentTime, hydrated, isPlaying, persistPlayerSnapshot]);
 
@@ -431,15 +448,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("vibeflow_sound_lab_v1");
-      if (raw) {
-        setSoundLab((prev) => ({ ...prev, ...(JSON.parse(raw) as Partial<SoundLabState>) }));
+    const t = setTimeout(() => {
+      try {
+        const raw = localStorage.getItem("vibeflow_sound_lab_v1");
+        if (raw) {
+          setSoundLab((prev) => ({ ...prev, ...(JSON.parse(raw) as Partial<SoundLabState>) }));
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
-    }
+    }, 0);
     return () => {
+      clearTimeout(t);
       ambientEngine.stop();
       if (offlineBlobUrlRef.current) {
         URL.revokeObjectURL(offlineBlobUrlRef.current);
@@ -659,7 +679,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             } else if (e.data === PS.PAUSED) {
               setIsPlaying(false);
             } else if (e.data === PS.ENDED) {
-              if (loadAppSettings().autoplayQueue || repeat === "one") {
+              if (partyTrackEndedRef.current && currentSourceContextRef.current.startsWith("party:")) {
+                partyTrackEndedRef.current();
+              } else if (loadAppSettings().autoplayQueue || repeat === "one") {
                 nextTrackRef.current();
               } else {
                 setIsPlaying(false);
@@ -694,6 +716,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const loadAndPlayTrack = useCallback(
     async (track: Track, autoPlay: boolean) => {
       setPlaybackNotice(null);
+      setQuotaExceeded(false);
       setIsPreviewFallback(false);
       setSpotifyPlaying(false);
       setCurrentTime(pendingStartSecRef.current > 0 ? pendingStartSecRef.current : 0);
@@ -704,34 +727,51 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       // 1. Optional Spotify Web Playback SDK for authenticated Spotify Premium host
       const spToken = getStoredSpotifyToken();
-      if (autoPlay && spToken && spotifyDeviceId && track.spotifyUri) {
-        try {
-          const spRes = await fetch(
-            `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(spotifyDeviceId)}`,
-            {
-              method: "PUT",
-              headers: {
-                Authorization: `Bearer ${spToken.accessToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ uris: [track.spotifyUri] }),
+      if (autoPlay && spToken && spotifyDeviceId) {
+        let resolvedUri = track.spotifyUri || null;
+        if (!resolvedUri) {
+          try {
+            const uriRes = await fetch(
+              `/api/music/spotify?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}`
+            );
+            if (uriRes.ok) {
+              const uriJson = (await uriRes.json()) as { uri?: string | null };
+              resolvedUri = uriJson.uri || null;
             }
-          );
-          if (spRes.ok) {
-            setYoutubeMode(false);
-            setSpotifyPlaying(true);
-            setIsPlaying(true);
-            setDuration(Math.round((track.durationMs || 210000) / 1000));
-            return;
+          } catch {
+            // ignore
           }
-        } catch {
-          // fall through to YouTube or preview cleanly
+        }
+        if (resolvedUri) {
+          try {
+            const spRes = await fetch(
+              `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(spotifyDeviceId)}`,
+              {
+                method: "PUT",
+                headers: {
+                  Authorization: `Bearer ${spToken.accessToken}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ uris: [resolvedUri] }),
+              }
+            );
+            if (spRes.ok) {
+              setYoutubeMode(false);
+              setSpotifyPlaying(true);
+              setIsPlaying(true);
+              setDuration(Math.round((track.durationMs || 210000) / 1000));
+              return;
+            }
+          } catch {
+            // fall through to YouTube or preview cleanly
+          }
         }
       }
 
       // 2. Local offline tracks or Audius full-length MP3s play natively in <audio>
       if (track.provider === "local" || track.isFullTrack || !autoPlay) {
         await playHtmlAudioFallback(track, autoPlay);
+        if (autoPlay) void fadeInCurrentAudio();
         return;
       }
 
@@ -740,6 +780,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (offlineUrl) {
         URL.revokeObjectURL(offlineUrl);
         await playHtmlAudioFallback(track, autoPlay);
+        if (autoPlay) void fadeInCurrentAudio();
         return;
       }
 
@@ -747,8 +788,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // 4. YouTube Data API v3 + IFrame Player (Primary full-track speaker)
       if (youtubeAvailable && settings.preferFullTracks && settings.streamingQuality !== "data-saver") {
         try {
+          const partyCodeParam = currentSourceContextRef.current.startsWith("party:")
+            ? `&partyCode=${encodeURIComponent(currentSourceContextRef.current.slice(6))}`
+            : "";
           const res = await fetch(
-            `/api/music/youtube?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}`
+            `/api/music/youtube?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}&trackId=${encodeURIComponent(track.id)}&durationMs=${encodeURIComponent(String(track.durationMs || 0))}${partyCodeParam}`
           );
           if (res.status === 401) {
             setIsPlaying(false);
@@ -759,10 +803,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             videoId?: string | null;
             candidateIds?: string[];
             configured?: boolean;
+            quotaExceeded?: boolean;
+            audiusFallbackUrl?: string | null;
           };
           if (data.videoId) {
             await startYouTubeVideo(data.videoId, data.candidateIds || [data.videoId], track);
+            void fadeInCurrentAudio();
             return;
+          }
+          if (data.audiusFallbackUrl) {
+            setIsPreviewFallback(false);
+            await playHtmlAudioFallback({ ...track, previewUrl: data.audiusFallbackUrl, isFullTrack: true }, autoPlay);
+            if (autoPlay) void fadeInCurrentAudio();
+            return;
+          }
+          if (data.quotaExceeded) {
+            setQuotaExceeded(true);
+            setPlaybackNotice(
+              "YouTube daily quota exhausted — playing 30s preview."
+            );
+            void fetch("/api/telemetry/playback-error", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                songExternalId: track.id,
+                provider: "youtube",
+                errorMessage: "YouTube daily quota exhausted — fell back to preview",
+              }),
+            }).catch(() => {});
           }
         } catch {
           // Fall back to labelled 30s preview cleanly
@@ -772,8 +840,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // 5. Explicit 30s preview fallback
       setIsPreviewFallback(true);
       await playHtmlAudioFallback(track, autoPlay);
+      if (autoPlay) void fadeInCurrentAudio();
     },
     [
+      fadeInCurrentAudio,
       fadeOutCurrentAudio,
       isPlaying,
       playHtmlAudioFallback,
@@ -814,15 +884,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     const target = queue[nextIdx];
     if (target) {
-      if (!checkGuestPlaybackAllowed(target.id)) return;
       pendingStartSecRef.current = 0;
       setCurrentIndex(nextIdx);
       void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
     }
-  }, [checkGuestPlaybackAllowed, currentIndex, currentTrack, loadAndPlayTrack, queue, recordHistory, repeat, shuffle, youtubeMode]);
+  }, [currentIndex, currentTrack, loadAndPlayTrack, queue, recordHistory, repeat, shuffle, youtubeMode]);
 
-  nextTrackRef.current = nextTrack;
+  useEffect(() => {
+    nextTrackRef.current = nextTrack;
+  }, [nextTrack]);
 
   const prevTrack = useCallback(() => {
     if (queue.length === 0) return;
@@ -838,13 +909,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const prevIdx = currentIndex > 0 ? currentIndex - 1 : queue.length - 1;
     const target = queue[prevIdx];
     if (target) {
-      if (!checkGuestPlaybackAllowed(target.id)) return;
       pendingStartSecRef.current = 0;
       setCurrentIndex(prevIdx);
       void loadAndPlayTrack(target, true);
       recordHistory(target, "queue");
     }
-  }, [checkGuestPlaybackAllowed, currentIndex, currentTime, loadAndPlayTrack, queue, recordHistory, youtubeMode]);
+  }, [currentIndex, currentTime, loadAndPlayTrack, queue, recordHistory, youtubeMode]);
 
   // Bind HTMLAudioElement listeners
   useEffect(() => {
@@ -884,7 +954,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     const onEnded = () => {
-      if (loadAppSettings().autoplayQueue || repeat === "one") {
+      if (partyTrackEndedRef.current && currentSourceContextRef.current.startsWith("party:")) {
+        partyTrackEndedRef.current();
+      } else if (loadAppSettings().autoplayQueue || repeat === "one") {
         nextTrack();
       } else {
         setIsPlaying(false);
@@ -939,11 +1011,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     ytContainerRef.current = el;
   }, []);
 
+  const registerTrackEndedHandler = useCallback((handler: (() => void) | null) => {
+    partyTrackEndedRef.current = handler;
+  }, []);
+
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[], sourceContext = "discover", startAtSec = 0) => {
-      if (!checkGuestPlaybackAllowed(track.id)) {
-        return;
-      }
+      currentSourceContextRef.current = sourceContext;
       let targetQueue = queue;
       let targetIdx = queue.findIndex((t) => t.id === track.id);
 
@@ -965,7 +1039,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       void loadAndPlayTrack(track, true);
       recordHistory(track, sourceContext);
     },
-    [checkGuestPlaybackAllowed, loadAndPlayTrack, queue, recordHistory]
+    [loadAndPlayTrack, queue, recordHistory]
   );
 
   const addToQueue = useCallback(
@@ -1029,7 +1103,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const togglePlay = useCallback(() => {
     if (!currentTrack) return;
-    if (!isPlaying && !checkGuestPlaybackAllowed(currentTrack.id)) return;
     if (youtubeMode && ytPlayerRef.current) {
       if (isPlaying) ytPlayerRef.current.pauseVideo();
       else ytPlayerRef.current.playVideo();
@@ -1056,7 +1129,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     } else {
       void audio.play().catch(() => {});
     }
-  }, [checkGuestPlaybackAllowed, currentTime, currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
+  }, [currentTime, currentTrack, isPlaying, loadAndPlayTrack, youtubeAvailable, youtubeMode]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -1178,6 +1251,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [currentTrack, playHtmlAudioFallback, startYouTubeVideo, youtubeMode]);
 
+  const retryFullTrack = useCallback(async () => {
+    if (!currentTrack) return;
+    setQuotaExceeded(false);
+    setPlaybackNotice("Retrying full-track lookup...");
+    await loadAndPlayTrack(currentTrack, true);
+  }, [currentTrack, loadAndPlayTrack]);
+
   return (
     <PlayerContext.Provider
       value={{
@@ -1194,6 +1274,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         isExpanded,
         isQueueOpen,
         playbackNotice,
+        quotaExceeded,
         youtubeVideoId,
         youtubeMode,
         youtubeAvailable,
@@ -1206,6 +1287,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         authGateOpen,
         setAuthGateOpen,
         registerYtContainer,
+        registerTrackEndedHandler,
         playTrack,
         addToQueue,
         removeFromQueue,
@@ -1221,6 +1303,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setExpanded,
         setQueueOpen,
         toggleYouTubeMode,
+        retryFullTrack,
         soundLab,
         updateSoundLab,
         applySoundLabPreset,

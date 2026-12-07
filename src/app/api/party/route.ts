@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db/repository";
 import { generatePartyQueue } from "@/lib/music/catalog";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimitAsync, getClientIp } from "@/lib/security/rate-limit";
 import { sanitizePartyText } from "@/lib/security/profanity";
 import type { DecadeSlug, LanguageSlug, PartyMoodSlug } from "@/types/music";
 
@@ -28,9 +28,9 @@ const createPartySchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
-  const rate = checkRateLimit(`party-create:${ip}`, 15, 60_000);
+  const rate = await checkRateLimitAsync(`party-create:${ip}`, 12, 60_000);
   if (!rate.allowed) {
-    return NextResponse.json({ error: "Too many party requests" }, { status: 429 });
+    return NextResponse.json({ error: "Too many room creation requests. Please wait a minute." }, { status: 429 });
   }
 
   const body = await req.json().catch(() => null);

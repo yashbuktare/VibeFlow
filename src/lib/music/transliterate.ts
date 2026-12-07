@@ -145,9 +145,80 @@ export function hasNonLatinScript(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (getIndicBlockOffset(c) !== null) return true;
-    if ((c >= 0xac00 && c <= 0xd7a3) || (c >= 0x3040 && c <= 0x30ff)) return true;
+    if (
+      (c >= 0x0600 && c <= 0x06ff) ||
+      (c >= 0xac00 && c <= 0xd7a3) ||
+      (c >= 0x3040 && c <= 0x30ff)
+    ) {
+      return true;
+    }
   }
   return false;
+}
+
+/**
+ * Normalizes Roman/Hinglish spellings so phonetic variants match
+ * (e.g. "kabeera" <-> "kabira", "tum hee ho" <-> "tum hi ho", "aashiqui" <-> "ashiqui").
+ */
+export function normalizeHinglishPhonetics(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/aa/g, "a")
+    .replace(/ee/g, "i")
+    .replace(/oo/g, "u")
+    .replace(/ph/g, "f")
+    .replace(/bh/g, "b")
+    .replace(/dh/g, "d")
+    .replace(/gh/g, "g")
+    .replace(/kh/g, "k")
+    .replace(/th/g, "t")
+    .replace(/chh/g, "ch")
+    .replace(/sh/g, "s")
+    .replace(/z/g, "j")
+    .replace(/w/g, "v")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Expands an Indic or Hinglish search query into clean search variants
+ * so searching "कबीरा" finds "Kabira" and vice versa.
+ */
+export function expandSearchQueries(rawQuery: string): string[] {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return [];
+  const variants = new Set<string>([trimmed]);
+
+  if (hasNonLatinScript(trimmed)) {
+    const roman = transliterateToRoman(trimmed);
+    if (roman) {
+      variants.add(roman);
+      const compact = roman
+        .replace(/aa/g, "a")
+        .replace(/ee/g, "i")
+        .replace(/oo/g, "u");
+      if (compact) variants.add(compact);
+    }
+  }
+
+  return Array.from(variants);
+}
+
+/**
+ * Checks whether a track title/artist/album matches a Roman, Hinglish, or Indic query.
+ */
+export function matchesHinglishQuery(text: string, query: string): boolean {
+  const qNorm = normalizeHinglishPhonetics(
+    hasNonLatinScript(query) ? transliterateToRoman(query) : query
+  );
+  if (!qNorm) return true;
+  const textNorm = normalizeHinglishPhonetics(
+    hasNonLatinScript(text) ? transliterateToRoman(text) : text
+  );
+  if (textNorm.includes(qNorm)) return true;
+  const tokens = qNorm.split(" ").filter((t) => t.length >= 2);
+  return tokens.length > 0 && tokens.every((tok) => textNorm.includes(tok));
 }
 
 export function transliterateToRoman(text: string): string {

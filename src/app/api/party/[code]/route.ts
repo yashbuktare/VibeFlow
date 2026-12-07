@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db/repository";
 import { generatePartyQueue } from "@/lib/music/catalog";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
 import { sanitizePartyText } from "@/lib/security/profanity";
-import { extractFirstSongLetter, extractNextAntakshariLetter } from "@/lib/party/partyEngine";
+import { checkRateLimitAsync, getClientIp } from "@/lib/security/rate-limit";
+import {
+  extractFirstSongLetter,
+  extractNextAntakshariLetter,
+  isAntakshariMatch,
+} from "@/lib/party/partyEngine";
 import { computePartyRecap } from "@/lib/party/recapExport";
 import type { DecadeSlug, PartyMoodSlug, PartySession, Track } from "@/types/music";
 
@@ -39,14 +45,74 @@ export async function GET(
   return NextResponse.json({ party: sanitizePartyForClient(party) });
 }
 
+const partyActionSchema = z.object({
+  action: z.enum([
+    "join",
+    "add_song",
+    "vote",
+    "vote_skip",
+    "toggle_play",
+    "next",
+    "toggle_hook_mode",
+    "change_mood",
+    "remove_queue_item",
+    "react",
+    "toggle_antakshari",
+    "antakshari_pass",
+    "guess_era_start",
+    "guess_era_guess",
+    "guess_era_reveal",
+    "guess_era_stop",
+    "kick_guest",
+    "ban_guest",
+    "update_settings",
+    "end_party",
+    "set_host_provider",
+  ]),
+  displayName: z.string().max(60).optional(),
+  token: z.string().max(120).optional(),
+  hostToken: z.string().max(120).optional(),
+  participantId: z.string().max(120).optional(),
+  track: z.any().optional(),
+  queueItemId: z.string().max(120).optional(),
+  delta: z.union([z.literal(1), z.literal(-1)]).optional(),
+  mood: z.string().max(40).optional(),
+  atmospherePrompt: z.string().max(240).optional(),
+  emoji: z.string().max(16).optional(),
+  dedication: z.string().max(140).optional(),
+  decade: z
+    .enum([
+      "1930-1959",
+      "1960-1969",
+      "1970-1979",
+      "1980-1989",
+      "1990-1999",
+      "2000-2009",
+      "2010-2019",
+      "2020-2026",
+    ])
+    .optional(),
+  hostMusicProvider: z.enum(["youtube", "spotify", "apple", "preview"]).optional(),
+  skipThresholdPct: z.number().int().min(20).max(90).optional(),
+  crossfadeSec: z.number().int().min(0).max(12).optional(),
+  allowGuestAdd: z.boolean().optional(),
+  allowGuestVote: z.boolean().optional(),
+  allowGuestSkip: z.boolean().optional(),
+});
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ code: string }> }
 ) {
   const { code } = await context.params;
   const user = await getCurrentUser();
-  const body = (await req.json().catch(() => null)) as {
-    action?:
+  const rawBody = await req.json().catch(() => null);
+  const parsed = partyActionSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid party action payload" }, { status: 400 });
+  }
+  const body = parsed.data as {
+    action:
       | "join"
       | "add_song"
       | "vote"
@@ -86,10 +152,32 @@ export async function POST(
     allowGuestAdd?: boolean;
     allowGuestVote?: boolean;
     allowGuestSkip?: boolean;
-  } | null;
+  };
 
-  if (!body?.action) {
-    return NextResponse.json({ error: "Missing action" }, { status: 400 });
+  const ip = getClientIp(req);
+  const rateActor = body.token || user?.id || ip;
+  if (body.action === "add_song") {
+    const addLimit = await checkRateLimitAsync(`party-add:${ip}:${rateActor}`, 10, 60_000);
+    if (!addLimit.allowed) {
+      return NextResponse.json(
+        { error: "You're adding songs too fast! Wait a few seconds before queuing another." },
+        { status: 429 }
+      );
+    }
+    if (body.dedication?.trim()) {
+      const dedLimit = await checkRateLimitAsync(`party-ded:${ip}:${rateActor}`, 5, 60_000);
+      if (!dedLimit.allowed) {
+        return NextResponse.json(
+          { error: "Too many dedications sent in a short time. Wait a minute before sending another." },
+          { status: 429 }
+        );
+      }
+    }
+  } else if (body.action === "vote" || body.action === "vote_skip" || body.action === "react") {
+    const actLimit = await checkRateLimitAsync(`party-act:${ip}:${rateActor}`, 50, 60_000);
+    if (!actLimit.allowed) {
+      return NextResponse.json({ error: "Too many rapid reactions/votes. Slow down a bit." }, { status: 429 });
+    }
   }
 
   const existingParty = await db.getPartyByCode(code);
@@ -186,7 +274,7 @@ export async function POST(
           ? extractNextAntakshariLetter(existingParty.currentTrack.title)
           : existingParty.antakshariLetter || "A";
         const candidateFirst = extractFirstSongLetter(body.track.title);
-        if (candidateFirst !== expectedLetter) {
+        if (!isAntakshariMatch(expectedLetter, body.track.title)) {
           return NextResponse.json(
             {
               error: `Antakshari rule: song must start with "${expectedLetter}" (got "${candidateFirst}" from ${body.track.title}).`,
@@ -237,6 +325,9 @@ export async function POST(
       const voterToken = body.token || user?.id || "anon";
       const res = await db.voteSkipTrack(code, voterToken);
       updated = res.party;
+      if (res.skipped) {
+        void db.recordGrowthMetric({ event: "skip_passed" });
+      }
       if (res.skipped && updated && updated.queue.length === 0) {
         const autoTracks = await generatePartyQueue({
           mood: updated.mood,

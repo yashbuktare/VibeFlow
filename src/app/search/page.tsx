@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Disc3, History, Search, SlidersHorizontal, Sparkles, User, X } from "lucide-react";
 import { DECADES, GENRES, LANGUAGES } from "@/lib/music/taxonomy";
-import { splitIndividualArtists } from "@/lib/music/metadataUtils";
+import { formatDisplayArtists, splitIndividualArtists } from "@/lib/music/metadataUtils";
 import { TrackCard } from "@/components/player/TrackCard";
 import { usePlayer } from "@/context/PlayerContext";
 import type { Track } from "@/types/music";
@@ -31,12 +31,15 @@ function SearchContent() {
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("vibeflow_recent_searches_v1");
-      if (raw) setRecentSearches(JSON.parse(raw) as string[]);
-    } catch {
-      // ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        const raw = localStorage.getItem("vibeflow_recent_searches_v1");
+        if (raw) setRecentSearches(JSON.parse(raw) as string[]);
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const recordSearch = (term: string) => {
@@ -61,7 +64,7 @@ function SearchContent() {
         const key = individualName.toLowerCase();
         if (!seen.has(key)) {
           seen.set(key, {
-            id: idx === 0 && t.artistId ? t.artistId : encodeURIComponent(individualName),
+            id: idx === 0 && individuals.length === 1 && t.artistId ? t.artistId : individualName,
             name: individualName,
             artworkUrl: t.artworkUrl,
           });
@@ -136,7 +139,8 @@ function SearchContent() {
   };
 
   useEffect(() => {
-    void runSearch(query, decade, language, genre, year);
+    const t = setTimeout(() => void runSearch(query, decade, language, genre, year), 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -144,8 +148,8 @@ function SearchContent() {
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
-      setSuggestions([]);
-      return;
+      const t = setTimeout(() => setSuggestions([]), 0);
+      return () => clearTimeout(t);
     }
     const timer = setTimeout(() => {
       fetch(`/api/music/search?q=${encodeURIComponent(trimmed)}&limit=6`)
@@ -206,8 +210,8 @@ function SearchContent() {
                 setQuery(e.target.value);
                 setShowAutocomplete(true);
               }}
-              placeholder="Search song title, artist, album, mood, or year..."
-              className="w-full pl-12 pr-4 py-3 rounded-2xl bg-white/5 border border-white/10 focus:border-purple-500 focus:outline-none text-white placeholder:text-zinc-500"
+              placeholder="Search Hinglish or Hindi (kabira / कबीरा), Punjabi, Tamil, artist..."
+              className="w-full pl-12 pr-4 py-3 rounded-2xl bg-white/5 border border-white/10 focus:border-[#ff6b2b] focus:outline-none text-white placeholder:text-zinc-500"
             />
 
             {showAutocomplete && suggestions.length > 0 && (
@@ -231,7 +235,7 @@ function SearchContent() {
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-white truncate">{s.title}</p>
                       <p className="text-xs text-zinc-400 truncate">
-                        {s.artistName} • {s.albumTitle} ({s.releaseYear})
+                        {formatDisplayArtists(s.artistName)} • {s.albumTitle} ({s.releaseYear})
                       </p>
                     </div>
                   </button>
@@ -242,7 +246,7 @@ function SearchContent() {
 
           <button
             type="submit"
-            className="px-7 py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-bold text-white hover:opacity-95 transition shrink-0"
+            className="px-7 py-3 rounded-2xl bg-gradient-to-r from-[#ff6b2b] to-amber-500 text-sm font-black text-black hover:opacity-95 transition shrink-0"
           >
             Search Catalog
           </button>
@@ -314,7 +318,7 @@ function SearchContent() {
           {recentSearches.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-zinc-400 flex items-center gap-1">
-                <History className="w-3.5 h-3.5 text-[#1ED760]" />
+                <History className="w-3.5 h-3.5 text-amber-400" />
                 Recent:
               </span>
               {recentSearches.map((chip) => (
@@ -325,7 +329,7 @@ function SearchContent() {
                     setQuery(chip);
                     void runSearch(chip, decade, language, genre, year);
                   }}
-                  className="text-xs px-3 py-1 rounded-full bg-[#1ED760]/10 hover:bg-[#1ED760]/20 border border-[#1ED760]/30 text-[#1ED760] transition"
+                  className="text-xs px-3 py-1 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition"
                 >
                   {chip}
                 </button>
@@ -348,7 +352,7 @@ function SearchContent() {
           )}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-zinc-500 flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+              <Sparkles className="w-3.5 h-3.5 text-[#ff6b2b]" />
               Popular:
             </span>
             {quickQueries.map((chip) => (
@@ -360,7 +364,7 @@ function SearchContent() {
                   recordSearch(chip);
                   void runSearch(chip, decade, language, genre, year);
                 }}
-                className="text-xs px-3 py-1 rounded-full bg-white/5 hover:bg-purple-600/25 border border-white/10 text-zinc-300 transition"
+                className="text-xs px-3 py-1 rounded-full bg-white/5 hover:bg-[#ff6b2b]/25 border border-white/10 text-zinc-300 transition"
               >
                 {chip}
               </button>
@@ -375,7 +379,7 @@ function SearchContent() {
           {matchedArtists.length > 0 && (
             <div className="glass-panel rounded-2xl p-4 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-purple-400" /> Artists
+                <User className="w-3.5 h-3.5 text-[#ff6b2b]" /> Artists
               </p>
               <div className="flex gap-3 overflow-x-auto pb-1">
                 {matchedArtists.map((a) => (
@@ -388,7 +392,7 @@ function SearchContent() {
                       src={a.artworkUrl || "/icon.svg"}
                       alt={a.name}
                       loading="lazy"
-                      className="w-20 h-20 rounded-full object-cover mx-auto border border-white/10 group-hover:border-purple-400 transition"
+                      className="w-20 h-20 rounded-full object-cover mx-auto border border-white/10 group-hover:border-[#ff6b2b] transition"
                     />
                     <p className="text-xs font-semibold text-white truncate mt-1.5">{a.name}</p>
                   </Link>
@@ -400,7 +404,7 @@ function SearchContent() {
           {matchedAlbums.length > 0 && (
             <div className="glass-panel rounded-2xl p-4 space-y-3">
               <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Disc3 className="w-3.5 h-3.5 text-pink-400" /> Albums
+                <Disc3 className="w-3.5 h-3.5 text-amber-400" /> Albums
               </p>
               <div className="flex gap-3 overflow-x-auto pb-1">
                 {matchedAlbums.map((al) => (
@@ -413,7 +417,7 @@ function SearchContent() {
                       src={al.artworkUrl || "/icon.svg"}
                       alt={al.title}
                       loading="lazy"
-                      className="w-20 h-20 rounded-xl object-cover border border-white/10 group-hover:border-pink-400 transition"
+                      className="w-20 h-20 rounded-xl object-cover border border-white/10 group-hover:border-amber-400 transition"
                     />
                     <p className="text-xs font-semibold text-white truncate mt-1.5">{al.title}</p>
                   </Link>
@@ -428,7 +432,7 @@ function SearchContent() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-zinc-400">
           <span className="flex items-center gap-2">
-            <SlidersHorizontal className="w-4 h-4 text-purple-400" />
+            <SlidersHorizontal className="w-4 h-4 text-[#ff6b2b]" />
             {loading ? "Searching catalog..." : `${tracks.length} matching tracks`}
           </span>
           <button
@@ -471,7 +475,7 @@ function SearchContent() {
                 setFullOnly(false);
                 void runSearch("", "", "", "", "", false, 0, false);
               }}
-              className="px-5 py-2.5 rounded-full bg-purple-600 text-xs font-bold text-white"
+              className="px-5 py-2.5 rounded-full bg-[#ff6b2b] text-xs font-black text-black"
             >
               Reset All Filters
             </button>
@@ -496,7 +500,7 @@ function SearchContent() {
                   onClick={() =>
                     void runSearch(query, decade, language, genre, year, fullOnly, page + 1, true)
                   }
-                  className="px-7 py-3 rounded-full bg-white/10 hover:bg-purple-600/35 border border-white/15 text-sm font-semibold text-white transition disabled:opacity-60"
+                  className="px-7 py-3 rounded-full bg-white/10 hover:bg-[#ff6b2b]/25 border border-amber-500/20 text-sm font-semibold text-white transition disabled:opacity-60"
                 >
                   {loadingMore ? "Loading More Songs..." : "Load More Songs"}
                 </button>

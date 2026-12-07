@@ -3,7 +3,7 @@ import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, loginLocalUser } from "@/lib/auth/session";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { checkRateLimitAsync, getClientIp } from "@/lib/security/rate-limit";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -12,7 +12,7 @@ const loginSchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
-  const rate = checkRateLimit(`auth-login:${ip}`, 25, 60_000);
+  const rate = await checkRateLimitAsync(`auth-login:${ip}`, 25, 60_000);
   if (!rate.allowed) {
     return NextResponse.json({ error: "Too many login attempts" }, { status: 429 });
   }

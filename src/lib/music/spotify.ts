@@ -1,7 +1,8 @@
 import { env, isSpotifyConfigured } from "@/lib/env";
 import { db } from "@/lib/db/repository";
+import { cleanMetadataText } from "@/lib/music/metadataUtils";
 import { getDecadeFromYear, inferGenre, inferLanguage } from "@/lib/music/taxonomy";
-import type { Track } from "@/types/music";
+import type { LanguageSlug, Track } from "@/types/music";
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
 
@@ -56,7 +57,11 @@ interface SpotifyTrackItem {
   };
 }
 
-export async function searchSpotifyTracks(query: string, limit = 15): Promise<Track[]> {
+export async function searchSpotifyTracks(
+  query: string,
+  limit = 15,
+  languageHint?: LanguageSlug
+): Promise<Track[]> {
   const token = await getSpotifyAccessToken();
   if (!token) return [];
 
@@ -83,16 +88,19 @@ export async function searchSpotifyTracks(query: string, limit = 15): Promise<Tr
     return (json.tracks?.items || []).map((item) => {
       const releaseDate = item.album.release_date || "2020-01-01";
       const year = parseInt(releaseDate.slice(0, 4), 10) || 2020;
-      const artistName = item.artists.map((a) => a.name).join(", ");
+      const title = cleanMetadataText(item.name);
+      const artistName = cleanMetadataText(item.artists.map((a) => a.name).join(", "));
+      const inferredLang = inferLanguage(`${title} ${artistName} ${query}`, "english", artistName);
+      const genre = inferGenre(query);
       return {
         id: `spotify-${item.id}`,
         externalId: item.id,
         provider: "spotify",
-        title: item.name,
+        title,
         artistId: item.artists[0]?.id ? `spotify-artist-${item.artists[0].id}` : artistName,
         artistName,
         albumId: `spotify-album-${item.album.id}`,
-        albumTitle: item.album.name,
+        albumTitle: cleanMetadataText(item.album.name),
         artworkUrl: item.album.images[0]?.url || "",
         previewUrl: item.preview_url,
         spotifyUri: item.uri,
@@ -101,13 +109,23 @@ export async function searchSpotifyTracks(query: string, limit = 15): Promise<Tr
         releaseDate,
         releaseYear: year,
         decade: getDecadeFromYear(year),
-        language: inferLanguage(`${item.name} ${artistName} ${query}`, "english"),
-        genre: inferGenre(query),
-        moodTags: [inferGenre(query), getDecadeFromYear(year)],
+        language: inferredLang !== "english" ? inferredLang : languageHint || inferredLang,
+        genre,
+        moodTags: Array.from(new Set([genre, getDecadeFromYear(year)])),
         hookStartSec: Math.min(Math.max(30, Math.floor((item.duration_ms / 1000) * 0.3)), 75),
       };
     });
   } catch {
     return [];
   }
+}
+
+export async function lookupSpotifyTrackUri(
+  title: string,
+  artist: string
+): Promise<string | null> {
+  const cleanTitle = title.replace(/\(From\s+"[^"]+"\)/gi, "").trim();
+  const cleanArtist = artist.split(",")[0].split("&")[0].trim();
+  const tracks = await searchSpotifyTracks(`${cleanTitle} ${cleanArtist}`, 3);
+  return tracks[0]?.spotifyUri || null;
 }

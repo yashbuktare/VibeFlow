@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { env, isSupabaseConfigured } from "@/lib/env";
+import { assertProductionDatabase, env, isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { readLocalStore, writeLocalStore } from "@/lib/db/local-store";
 import {
@@ -104,12 +104,6 @@ export const db = {
   // ---------------- TRACK CACHE ----------------
   async cacheTracks(tracks: Track[]): Promise<void> {
     if (!tracks.length) return;
-    const store = readLocalStore();
-    for (const t of tracks) {
-      store.cachedTracks[t.id] = t;
-    }
-    writeLocalStore(store);
-
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
       const rows = tracks.slice(0, 25).map((t) => ({
@@ -133,23 +127,46 @@ export const db = {
         hook_start_sec: t.hookStartSec,
       }));
       await admin.from("songs").upsert(rows, { onConflict: "source_provider,external_id" });
+      return;
     }
+
+    assertProductionDatabase();
+    const store = readLocalStore();
+    for (const t of tracks) {
+      store.cachedTracks[t.id] = t;
+    }
+    writeLocalStore(store);
   },
 
   async getCachedTrack(id: string): Promise<Track | null> {
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      return null;
+    }
+    assertProductionDatabase();
     const store = readLocalStore();
     return store.cachedTracks[id] || null;
   },
 
   async getCachedYouTubeIds(cacheKey: string): Promise<string[] | null> {
-    const store = readLocalStore();
-    const hit = store.youtubeVideoCache?.[cacheKey];
-    if (hit && hit.length > 0) return hit;
-
     const admin = createSupabaseAdminClient();
+    const parts = cacheKey.split("::");
+    const titlePart = parts.length >= 2 && /^v\d+$/.test(parts[0]) ? parts[1] : parts[0];
+
     if (isSupabaseConfigured() && admin) {
-      const [titlePart] = cacheKey.split("::");
       if (titlePart) {
+        // Check permanent owned catalog first, then legacy songs cache
+        const { data: catHit } = await admin
+          .from("tracks")
+          .select("youtube_video_id")
+          .ilike("normalized_title", titlePart)
+          .not("youtube_video_id", "is", null)
+          .limit(1)
+          .maybeSingle();
+        if (catHit?.youtube_video_id) {
+          return [catHit.youtube_video_id];
+        }
+
         const { data } = await admin
           .from("songs")
           .select("youtube_video_id")
@@ -161,20 +178,22 @@ export const db = {
           return [data.youtube_video_id];
         }
       }
+      return null;
     }
-    return null;
+
+    assertProductionDatabase();
+    const store = readLocalStore();
+    const hit = store.youtubeVideoCache?.[cacheKey];
+    return hit && hit.length > 0 ? hit : null;
   },
 
   async saveCachedYouTubeIds(cacheKey: string, ids: string[]): Promise<void> {
     if (!ids.length) return;
-    const store = readLocalStore();
-    if (!store.youtubeVideoCache) store.youtubeVideoCache = {};
-    store.youtubeVideoCache[cacheKey] = ids;
-    writeLocalStore(store);
-
     const admin = createSupabaseAdminClient();
+    const parts = cacheKey.split("::");
+    const titlePart = parts.length >= 2 && /^v\d+$/.test(parts[0]) ? parts[1] : parts[0];
+
     if (isSupabaseConfigured() && admin) {
-      const [titlePart] = cacheKey.split("::");
       if (titlePart) {
         await admin
           .from("songs")
@@ -182,7 +201,14 @@ export const db = {
           .ilike("title", titlePart)
           .is("youtube_video_id", null);
       }
+      return;
     }
+
+    assertProductionDatabase();
+    const store = readLocalStore();
+    if (!store.youtubeVideoCache) store.youtubeVideoCache = {};
+    store.youtubeVideoCache[cacheKey] = ids;
+    writeLocalStore(store);
   },
 
   // ---------------- PLAYLISTS ----------------
@@ -759,7 +785,7 @@ export const db = {
           .order("joined_at", { ascending: true }),
         admin
           .from("votes")
-          .select("queue_item_id, voter_identifier")
+          .select("queue_item_id, voter_identifier, vote_value, vote_type")
           .eq("session_id", session.id),
         admin
           .from("reactions")
@@ -776,8 +802,9 @@ export const db = {
 
       const voterMap = new Map<string, string[]>();
       for (const v of voteRows || []) {
+        if (v.vote_type === "skip") continue;
         const list = voterMap.get(v.queue_item_id) || [];
-        list.push(v.voter_identifier);
+        list.push(`${v.voter_identifier}:${v.vote_value ?? 1}`);
         voterMap.set(v.queue_item_id, list);
       }
 
@@ -913,10 +940,11 @@ export const db = {
 
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
-      await admin.from("party_participants").upsert(
+      const { error: upsertErr } = await admin.from("party_participants").upsert(
         {
           session_id: party.id,
           participant_token: token,
+          device_id: token,
           display_name: displayName,
           role: existingMember?.role || "guest",
           is_online: true,
@@ -924,6 +952,19 @@ export const db = {
         },
         { onConflict: "session_id,participant_token" }
       );
+      if (upsertErr) {
+        await admin.from("party_participants").upsert(
+          {
+            session_id: party.id,
+            participant_token: token,
+            display_name: displayName,
+            role: existingMember?.role || "guest",
+            is_online: true,
+            last_seen_at: now,
+          },
+          { onConflict: "session_id,participant_token" }
+        );
+      }
       return this.getPartyByCode(code);
     }
 
@@ -967,6 +1008,30 @@ export const db = {
 
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
+      if (!party.currentTrack) {
+        await admin
+          .from("party_sessions")
+          .update({
+            current_song: track,
+            is_playing: true,
+            current_position_sec:
+              party.playbackMode === "hook_drop" ? track.hookStartSec : 0,
+            updated_at: now,
+          })
+          .eq("id", party.id);
+
+        if (cleanDedication) {
+          await this.updateSessionInternalSettings(admin, party.id, {
+            _currentDedication: {
+              message: cleanDedication,
+              fromName: addedByName,
+              trackTitle: track.title,
+            },
+          });
+        }
+        return this.getPartyByCode(code);
+      }
+
       const insertRes = await admin.from("shared_queues").insert({
         session_id: party.id,
         song_snapshot: track,
@@ -989,15 +1054,6 @@ export const db = {
         });
       }
 
-      if (!party.currentTrack && cleanDedication) {
-        await this.updateSessionInternalSettings(admin, party.id, {
-          _currentDedication: {
-            message: cleanDedication,
-            fromName: addedByName,
-            trackTitle: track.title,
-          },
-        });
-      }
       await admin.from("party_sessions").update({ updated_at: now }).eq("id", party.id);
       return this.getPartyByCode(code);
     }
@@ -1070,6 +1126,7 @@ export const db = {
         .select("*")
         .eq("queue_item_id", queueItemId)
         .eq("voter_identifier", voterToken)
+        .in("vote_type", ["up", "down"])
         .maybeSingle();
 
       const { data: qItem } = await admin
@@ -1665,6 +1722,18 @@ export const db = {
 
   // ---------------- TELEMETRY & ADMIN ----------------
   async logApiUsage(entry: Omit<ApiUsageLog, "id" | "createdAt">): Promise<void> {
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      await admin.from("api_usage_logs").insert({
+        provider: entry.provider,
+        endpoint: entry.endpoint,
+        status_code: entry.statusCode,
+        latency_ms: entry.latencyMs,
+      });
+      return;
+    }
+
+    assertProductionDatabase();
     const store = readLocalStore();
     store.apiUsageLogs.unshift({
       id: `api-${crypto.randomUUID()}`,
@@ -1675,19 +1744,21 @@ export const db = {
       store.apiUsageLogs = store.apiUsageLogs.slice(0, 200);
     }
     writeLocalStore(store);
-
-    const admin = createSupabaseAdminClient();
-    if (isSupabaseConfigured() && admin) {
-      await admin.from("api_usage_logs").insert({
-        provider: entry.provider,
-        endpoint: entry.endpoint,
-        status_code: entry.statusCode,
-        latency_ms: entry.latencyMs,
-      });
-    }
   },
 
   async logPlaybackError(entry: Omit<PlaybackErrorLog, "id" | "createdAt">): Promise<void> {
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      await admin.from("playback_errors").insert({
+        user_id: entry.userId,
+        song_external_id: entry.songExternalId,
+        provider: entry.provider,
+        error_message: entry.errorMessage,
+      });
+      return;
+    }
+
+    assertProductionDatabase();
     const store = readLocalStore();
     store.playbackErrors.unshift({
       id: `err-${crypto.randomUUID()}`,
@@ -1698,16 +1769,6 @@ export const db = {
       store.playbackErrors = store.playbackErrors.slice(0, 200);
     }
     writeLocalStore(store);
-
-    const admin = createSupabaseAdminClient();
-    if (isSupabaseConfigured() && admin) {
-      await admin.from("playback_errors").insert({
-        user_id: entry.userId,
-        song_external_id: entry.songExternalId,
-        provider: entry.provider,
-        error_message: entry.errorMessage,
-      });
-    }
   },
 
   async recordGrowthMetric(input: {
@@ -1717,10 +1778,25 @@ export const db = {
       | "vote"
       | "dedication"
       | "antakshari_round"
-      | "room_hosted";
+      | "room_hosted"
+      | "skip_passed"
+      | "game_started";
     valueMs?: number;
     hostKey?: string;
   }): Promise<void> {
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      await admin.from("analytics_events").insert({
+        event_name: input.event,
+        properties: {
+          valueMs: input.valueMs ?? null,
+          hostKey: input.hostKey ?? null,
+        },
+      });
+      return;
+    }
+
+    assertProductionDatabase();
     const store = readLocalStore();
     const gm = store.growthMetrics;
     if (input.event === "time_to_first_room" && typeof input.valueMs === "number") {
@@ -1740,62 +1816,150 @@ export const db = {
       gm.roomsHostedByUser[input.hostKey] = (gm.roomsHostedByUser[input.hostKey] || 0) + 1;
     }
     writeLocalStore(store);
-
-    const admin = createSupabaseAdminClient();
-    if (isSupabaseConfigured() && admin) {
-      await admin.from("analytics_events").insert({
-        event_name: input.event,
-        properties: {
-          valueMs: input.valueMs ?? null,
-          hostKey: input.hostKey ?? null,
-        },
-      });
-    }
   },
 
   async getAdminOverview() {
-    const store = readLocalStore();
     const users = await this.listUsers();
     const parties = await this.listActiveParties();
     const playlists = await this.listPlaylists();
 
-    let gm = store.growthMetrics;
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
-      const { data: events } = await admin
-        .from("analytics_events")
-        .select("event_name, properties")
-        .order("created_at", { ascending: false })
-        .limit(500);
-      if (events && events.length > 0) {
-        const samples: number[] = [];
-        const hosts: Record<string, number> = {};
-        let recapShares = 0;
-        let votesCast = 0;
-        let dedicationsSent = 0;
-        let antakshariRounds = 0;
-        for (const ev of events) {
-          const props = (ev.properties || {}) as Record<string, unknown>;
-          if (ev.event_name === "time_to_first_room" && typeof props.valueMs === "number") {
-            samples.push(props.valueMs);
-          } else if (ev.event_name === "recap_share") recapShares += 1;
-          else if (ev.event_name === "vote") votesCast += 1;
-          else if (ev.event_name === "dedication") dedicationsSent += 1;
-          else if (ev.event_name === "antakshari_round") antakshariRounds += 1;
-          else if (ev.event_name === "room_hosted" && typeof props.hostKey === "string") {
-            hosts[props.hostKey] = (hosts[props.hostKey] || 0) + 1;
-          }
+      const [
+        { data: events },
+        { data: apiLogs },
+        { data: pbErrors },
+        { data: settingsRow },
+        { count: cachedSongsCount },
+      ] = await Promise.all([
+        admin
+          .from("analytics_events")
+          .select("event_name, properties")
+          .order("created_at", { ascending: false })
+          .limit(500),
+        admin
+          .from("api_usage_logs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40),
+        admin
+          .from("playback_errors")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40),
+        admin
+          .from("platform_settings")
+          .select("value")
+          .eq("key", "party_mode_defaults")
+          .maybeSingle(),
+        admin.from("songs").select("id", { count: "exact", head: true }),
+      ]);
+
+      const samples: number[] = [];
+      const hosts: Record<string, number> = {};
+      let recapShares = 0;
+      let votesCast = 0;
+      let dedicationsSent = 0;
+      let antakshariRounds = 0;
+      for (const ev of events || []) {
+        const props = (ev.properties || {}) as Record<string, unknown>;
+        if (ev.event_name === "time_to_first_room" && typeof props.valueMs === "number") {
+          samples.push(props.valueMs);
+        } else if (ev.event_name === "recap_share") recapShares += 1;
+        else if (ev.event_name === "vote") votesCast += 1;
+        else if (ev.event_name === "dedication") dedicationsSent += 1;
+        else if (ev.event_name === "antakshari_round") antakshariRounds += 1;
+        else if (ev.event_name === "room_hosted" && typeof props.hostKey === "string") {
+          hosts[props.hostKey] = (hosts[props.hostKey] || 0) + 1;
         }
-        gm = {
-          timeToFirstRoomMsSamples: samples,
-          recapShares,
-          votesCast,
-          dedicationsSent,
-          antakshariRounds,
-          roomsHostedByUser: hosts,
-        };
       }
+      const gm = {
+        timeToFirstRoomMsSamples: samples,
+        recapShares,
+        votesCast,
+        dedicationsSent,
+        antakshariRounds,
+        roomsHostedByUser: hosts,
+      };
+      const avgTimeToFirstRoomMs =
+        gm.timeToFirstRoomMsSamples.length > 0
+          ? Math.round(
+              gm.timeToFirstRoomMsSamples.reduce((a, b) => a + b, 0) /
+                gm.timeToFirstRoomMsSamples.length
+            )
+          : 0;
+      const totalParticipants = parties.reduce((acc, p) => acc + p.participants.length, 0);
+      const totalQueued = parties.reduce((acc, p) => acc + p.queue.length, 0);
+      const hostEntries = Object.values(gm.roomsHostedByUser);
+
+      return {
+        mode: "supabase",
+        integrations: {
+          supabase: true,
+          youtube: Boolean(env.youtubeApiKey),
+          spotify: Boolean(env.spotifyClientId && env.spotifyClientSecret),
+          itunes: true,
+          lrclib: true,
+        },
+        counts: {
+          users: users.length,
+          activeParties: parties.length,
+          playlists: playlists.length,
+          cachedTracks: cachedSongsCount || 0,
+          apiCallsLogged: (apiLogs || []).length,
+          playbackErrors: (pbErrors || []).length,
+        },
+        growth: {
+          avgTimeToFirstRoomMs,
+          guestsPerRoom:
+            parties.length > 0 ? Number((totalParticipants / parties.length).toFixed(1)) : 0,
+          songsQueuedPerGuest:
+            totalParticipants > 0 ? Number((totalQueued / totalParticipants).toFixed(1)) : 0,
+          recapShares: gm.recapShares,
+          roomsHostedPerUser:
+            hostEntries.length > 0
+              ? Number((hostEntries.reduce((a, b) => a + b, 0) / hostEntries.length).toFixed(1))
+              : 0,
+          votesCast: gm.votesCast,
+          dedicationsSent: gm.dedicationsSent,
+          antakshariRounds: gm.antakshariRounds,
+        },
+        users,
+        parties,
+        playlists,
+        apiUsageLogs: (apiLogs || []).map((l) => ({
+          id: l.id,
+          provider: l.provider,
+          endpoint: l.endpoint,
+          statusCode: l.status_code,
+          latencyMs: l.latency_ms,
+          createdAt: l.created_at,
+        })),
+        playbackErrors: (pbErrors || []).map((e) => ({
+          id: e.id,
+          userId: e.user_id,
+          songExternalId: e.song_external_id,
+          provider: e.provider,
+          errorMessage: e.error_message,
+          createdAt: e.created_at,
+        })),
+        platformSettings: (settingsRow?.value as {
+          defaultPlaybackMode: "hook_drop" | "full";
+          maxQueueSize: number;
+          featuredHeadline: string;
+          partyModeEnabled: boolean;
+        }) || {
+          defaultPlaybackMode: "hook_drop",
+          maxQueueSize: 100,
+          featuredHeadline: "Turn Any Room Into The Main Stage",
+          partyModeEnabled: true,
+        },
+      };
     }
+
+    assertProductionDatabase();
+    const store = readLocalStore();
+    const gm = store.growthMetrics;
 
     const avgTimeToFirstRoomMs =
       gm.timeToFirstRoomMsSamples.length > 0
@@ -1817,9 +1981,9 @@ export const db = {
         : 0;
 
     return {
-      mode: isSupabaseConfigured() ? "supabase" : "local",
+      mode: "local",
       integrations: {
-        supabase: isSupabaseConfigured(),
+        supabase: false,
         youtube: Boolean(env.youtubeApiKey),
         spotify: Boolean(env.spotifyClientId && env.spotifyClientSecret),
         itunes: true,
@@ -1855,18 +2019,34 @@ export const db = {
   async updatePlatformSettings(
     settings: Partial<ReturnType<typeof readLocalStore>["platformSettings"]>
   ) {
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      const { data: row } = await admin
+        .from("platform_settings")
+        .select("value")
+        .eq("key", "party_mode_defaults")
+        .maybeSingle();
+      const merged = {
+        ...((row?.value as Record<string, unknown>) || {
+          defaultPlaybackMode: "hook_drop",
+          maxQueueSize: 100,
+          featuredHeadline: "Turn Any Room Into The Main Stage",
+          partyModeEnabled: true,
+        }),
+        ...settings,
+      };
+      await admin.from("platform_settings").upsert({
+        key: "party_mode_defaults",
+        value: merged,
+        updated_at: new Date().toISOString(),
+      });
+      return merged;
+    }
+
+    assertProductionDatabase();
     const store = readLocalStore();
     store.platformSettings = { ...store.platformSettings, ...settings };
     writeLocalStore(store);
-
-    const admin = createSupabaseAdminClient();
-    if (isSupabaseConfigured() && admin) {
-      await admin.from("platform_settings").upsert({
-        key: "party_mode_defaults",
-        value: store.platformSettings,
-        updated_at: new Date().toISOString(),
-      });
-    }
     return store.platformSettings;
   },
 };

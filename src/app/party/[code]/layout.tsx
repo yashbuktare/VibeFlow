@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db/repository";
+import { PARTY_MOODS } from "@/lib/music/taxonomy";
 
 export async function generateMetadata({
   params,
@@ -9,9 +10,11 @@ export async function generateMetadata({
   const { code } = await params;
   const normalized = code.toUpperCase();
   const party = await db.getPartyByCode(normalized);
+  const moodMeta = party ? PARTY_MOODS.find((m) => m.slug === (party.occasion || party.mood)) : null;
+  const occasionLabel = moodMeta?.name || party?.title || "Party";
 
   const title = party
-    ? `${party.hostName}'s ${party.title} — Tap to Join | VibeFlow`
+    ? `${party.hostName}'s ${occasionLabel} Room — tap to join`
     : `Join Party Room ${normalized} | VibeFlow`;
   const description =
     "Aux ki ladai khatam. Tap to queue Bollywood, Punjabi & Desi hits from your phone and vote live — no login required.";

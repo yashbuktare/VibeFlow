@@ -109,7 +109,7 @@ export default function AdminDashboardPage() {
         <ShieldCheck className="w-12 h-12 text-rose-400 mx-auto" />
         <h1 className="text-2xl font-bold text-white">Admin Access Required</h1>
         <p className="text-sm text-zinc-400">
-          Sign in with an administrator email (configured in <code className="text-purple-300">ADMIN_EMAILS</code> or Demo Admin on `/auth`).
+          Sign in with an administrator account configured in <code className="text-amber-300">ADMIN_EMAILS</code> or assigned role <code className="text-amber-300">admin</code> in Supabase.
         </p>
         <Link
           href="/auth"
@@ -148,9 +148,17 @@ export default function AdminDashboardPage() {
             Platform Telemetry & Operations
           </h1>
         </div>
-        <span className="px-3.5 py-1.5 rounded-full bg-white/10 text-xs font-mono text-zinc-200">
-          Storage Mode: {data.mode.toUpperCase()}
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/admin/catalog"
+            className="px-4 py-2 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-xs font-black text-black transition"
+          >
+            Review Catalog &amp; CSV Import →
+          </Link>
+          <span className="px-3.5 py-1.5 rounded-full bg-white/10 text-xs font-mono text-zinc-200">
+            Storage Mode: {data.mode.toUpperCase()}
+          </span>
+        </div>
       </div>
 
       {/* Stat Cards */}

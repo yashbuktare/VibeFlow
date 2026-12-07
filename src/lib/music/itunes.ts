@@ -1,6 +1,10 @@
 import { db } from "@/lib/db/repository";
 import { getDecadeFromYear, inferGenre, inferLanguage } from "@/lib/music/taxonomy";
-import { extractOriginalYear } from "@/lib/music/metadataUtils";
+import {
+  cleanMetadataText,
+  extractOriginalYear,
+  isCompilationSpamTrack,
+} from "@/lib/music/metadataUtils";
 import type { AlbumSummary, ArtistSummary, LanguageSlug, Track } from "@/types/music";
 
 interface ItunesResult {
@@ -43,18 +47,20 @@ function mapItunesTrack(
   queryHint = ""
 ): Track | null {
   if (!item.trackId || !item.trackName || !item.artistName) return null;
+  const title = cleanMetadataText(item.trackName);
+  const artistName = cleanMetadataText(item.artistName);
+  const albumTitle = cleanMetadataText(item.collectionName || "Single");
+  if (!title || !artistName || isCompilationSpamTrack(title, artistName, queryHint)) {
+    return null;
+  }
+
   const releaseDate = item.releaseDate || "2020-01-01T00:00:00Z";
   const parsedYear = new Date(releaseDate).getUTCFullYear();
   const rawYear = Number.isFinite(parsedYear) ? parsedYear : 2020;
-  const releaseYear = extractOriginalYear(
-    item.trackName,
-    item.collectionName || "",
-    rawYear,
-    item.artistName
-  );
+  const releaseYear = extractOriginalYear(title, albumTitle, rawYear, artistName);
   const decade = getDecadeFromYear(releaseYear);
-  const songMetaText = `${item.trackName} ${item.collectionName || ""} ${item.primaryGenreName || ""}`;
-  const inferredFromSong = inferLanguage(songMetaText, "international", `${item.artistName} ${queryHint}`);
+  const songMetaText = `${title} ${albumTitle} ${item.primaryGenreName || ""}`;
+  const inferredFromSong = inferLanguage(songMetaText, "international", `${artistName} ${queryHint}`);
   const language: LanguageSlug =
     inferredFromSong !== "international"
       ? inferredFromSong
@@ -66,11 +72,11 @@ function mapItunesTrack(
     id: `itunes-${item.trackId}`,
     externalId: String(item.trackId),
     provider: "itunes",
-    title: item.trackName,
-    artistId: item.artistId ? `itunes-artist-${item.artistId}` : `artist-${encodeURIComponent(item.artistName)}`,
-    artistName: item.artistName,
+    title,
+    artistId: item.artistId ? `itunes-artist-${item.artistId}` : `artist-${encodeURIComponent(artistName)}`,
+    artistName,
     albumId: item.collectionId ? `itunes-album-${item.collectionId}` : `album-${item.trackId}`,
-    albumTitle: item.collectionName || "Single",
+    albumTitle,
     artworkUrl: upscaleArtwork(item.artworkUrl100 || item.artworkUrl60, 600),
     previewUrl: item.previewUrl || null,
     youtubeVideoId: null,
@@ -82,7 +88,7 @@ function mapItunesTrack(
     decade,
     language,
     genre,
-    moodTags: [genre, decade, language],
+    moodTags: Array.from(new Set([genre, decade, language])),
     hookStartSec: estimateHookStart(durationMs),
     energyScore: genre === "party-anthems" || genre === "edm" || genre === "punjabi-beats" ? 0.88 : 0.72,
   };

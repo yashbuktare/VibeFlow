@@ -73,9 +73,12 @@ export default function LibraryPage() {
   const [replayingCode, setReplayingCode] = useState<string | null>(null);
 
   useEffect(() => {
-    setPartyHistory(listPartyHistory());
-    setUnlockedBadges(getUnlockedBadges());
-    setStreakDays(getDailyStreak());
+    const t = setTimeout(() => {
+      setPartyHistory(listPartyHistory());
+      setUnlockedBadges(getUnlockedBadges());
+      setStreakDays(getDailyStreak());
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const handleReplayParty = async (past: PartyHistoryRecord) => {
@@ -119,8 +122,12 @@ export default function LibraryPage() {
   }, []);
 
   useEffect(() => {
-    void loadOffline();
-    return subscribeOfflineVault(() => void loadOffline());
+    const t = setTimeout(() => void loadOffline(), 0);
+    const unsub = subscribeOfflineVault(() => void loadOffline());
+    return () => {
+      clearTimeout(t);
+      unsub();
+    };
   }, [loadOffline]);
 
   useEffect(() => {

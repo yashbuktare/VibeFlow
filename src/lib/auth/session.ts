@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { cookies, headers } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
-import { env, isSupabaseConfigured } from "@/lib/env";
+import { assertProductionDatabase, env, isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
 import { readLocalStore, writeLocalStore } from "@/lib/db/local-store";
 import type { UserProfile } from "@/types/music";
@@ -114,7 +114,10 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
     }
   }
 
-  // 2. Local fallback session cookie path
+  // 2. Local fallback session cookie path (development only)
+  if (process.env.NODE_ENV === "production") {
+    return null;
+  }
   const cookieStore = await cookies();
   const token = cookieStore.get(LOCAL_COOKIE_NAME)?.value;
   if (!token) return null;
@@ -138,6 +141,7 @@ export async function registerLocalUser(input: {
   password: string;
   fullName: string;
 }): Promise<{ user?: UserProfile; error?: string }> {
+  assertProductionDatabase();
   const email = input.email.trim().toLowerCase();
   const store = readLocalStore();
   if (store.users.some((u) => u.email.toLowerCase() === email)) {
@@ -168,6 +172,7 @@ export async function loginLocalUser(input: {
   email: string;
   password: string;
 }): Promise<{ user?: UserProfile; error?: string }> {
+  assertProductionDatabase();
   const email = input.email.trim().toLowerCase();
   const store = readLocalStore();
   const found = store.users.find((u) => u.email.toLowerCase() === email);

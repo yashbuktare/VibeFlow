@@ -39,6 +39,15 @@ export function usePartyRealtime({
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
 
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        onRefreshRef.current();
+      }, 120);
+    };
+
     const channel = supabase.channel(`vibeflow-room-${cleanCode}`, {
       config: { broadcast: { self: false } },
     });
@@ -50,7 +59,7 @@ export function usePartyRealtime({
         }
       })
       .on("broadcast", { event: "sync" }, () => {
-        onRefreshRef.current();
+        scheduleRefresh();
       });
 
     if (sessionId) {
@@ -59,32 +68,37 @@ export function usePartyRealtime({
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "party_sessions", filter: `id=eq.${sessionId}` },
-          () => onRefreshRef.current()
+          scheduleRefresh
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "shared_queues", filter },
-          () => onRefreshRef.current()
+          scheduleRefresh
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "votes", filter },
-          () => onRefreshRef.current()
+          scheduleRefresh
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "party_participants", filter },
-          () => onRefreshRef.current()
+          scheduleRefresh
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "reactions", filter },
-          () => onRefreshRef.current()
+          scheduleRefresh
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "games", filter },
-          () => onRefreshRef.current()
+          scheduleRefresh
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "recaps", filter },
+          scheduleRefresh
         );
     }
 
@@ -92,6 +106,7 @@ export function usePartyRealtime({
     channelRef.current = channel;
 
     return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
       channelRef.current = null;
       void supabase.removeChannel(channel);
     };

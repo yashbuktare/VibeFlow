@@ -33,6 +33,7 @@ import {
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
+import { formatDisplayArtists } from "@/lib/music/metadataUtils";
 import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
 import { triggerFeedback } from "@/lib/audio/feedback";
 import { getSkipThreshold } from "@/lib/party/partyEngine";
@@ -78,6 +79,7 @@ export function PartyRoomClient({
     spotifyConnected,
     connectSpotify,
     setCrossfadeSec,
+    registerTrackEndedHandler,
   } = usePlayer();
 
   const [party, setParty] = useState<PartySession | null>(null);
@@ -89,6 +91,8 @@ export function PartyRoomClient({
   const [voterToken, setVoterToken] = useState("");
   const [hostToken, setHostToken] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [partyFullOnly, setPartyFullOnly] = useState(true);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
   const [dedicationInput, setDedicationInput] = useState("");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
@@ -115,7 +119,7 @@ export function PartyRoomClient({
 
   useEffect(() => {
     if (code) localStorage.setItem("vibeflow_active_party", code);
-    fetch("/api/party/VIBE26/qr")
+    fetch("/api/party/START/qr")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { dataUrl?: string } | null) => {
         if (d?.dataUrl) setHomeQrUrl(d.dataUrl);
@@ -201,7 +205,7 @@ export function PartyRoomClient({
     }
   }, [party?.code, party?.title, party?.mood, party?.hostName]);
 
-  // 15-second Antakshari turn countdown
+  // 15-second Antakshari turn countdown (stops at 0s until next turn / pass)
   useEffect(() => {
     if (!party?.antakshariMode) return;
     const tick = () => {
@@ -209,7 +213,7 @@ export function PartyRoomClient({
         ? new Date(party.antakshariTurnStartedAt).getTime()
         : Date.now();
       const elapsed = Math.floor((Date.now() - started) / 1000);
-      setAntakshariTimerSec(Math.max(0, 15 - (elapsed % 16)));
+      setAntakshariTimerSec(Math.max(0, 15 - elapsed));
     };
     const init = setTimeout(tick, 0);
     const timer = setInterval(tick, 1000);
@@ -317,16 +321,33 @@ export function PartyRoomClient({
     }
   };
 
-  const handleSearchSongs = async (e: React.FormEvent) => {
+  const handleSearchSongs = async (e: React.FormEvent, overrideFullOnly?: boolean) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
+    const useFull = overrideFullOnly !== undefined ? overrideFullOnly : partyFullOnly;
     setSearching(true);
+    setSearchNotice(null);
     try {
-      const res = await fetch(
-        `/api/music/search?q=${encodeURIComponent(searchQuery.trim())}&limit=12`
-      );
+      const sp = new URLSearchParams({
+        q: searchQuery.trim(),
+        limit: "12",
+      });
+      if (useFull) sp.set("fullOnly", "1");
+      const res = await fetch(`/api/music/search?${sp.toString()}`);
       const data = await res.json();
-      setSearchResults(data.tracks || []);
+      let list: Track[] = data.tracks || [];
+      if (useFull && list.length === 0) {
+        // Transparently fall back if no full-length stream is cached yet under current quota
+        const fallbackRes = await fetch(
+          `/api/music/search?q=${encodeURIComponent(searchQuery.trim())}&limit=12`
+        );
+        const fallbackData = await fallbackRes.json();
+        list = fallbackData.tracks || [];
+        if (list.length > 0) {
+          setSearchNotice("No full stream matched under current quota — showing labelled 30s previews.");
+        }
+      }
+      setSearchResults(list);
     } finally {
       setSearching(false);
     }
@@ -341,13 +362,10 @@ export function PartyRoomClient({
       dedication: dedicationInput.trim() || undefined,
     });
     if (ok) {
-      trackGrowthEvent("song_queued", {
+      trackGrowthEvent("song_added", {
         roomCode: code,
         hasDedication: Boolean(dedicationInput.trim()),
       });
-      if (dedicationInput.trim()) {
-        trackGrowthEvent("dedication_sent", { roomCode: code });
-      }
       setDedicationInput("");
       if (party?.antakshariMode) unlockBadge("antakshari-champion");
     }
@@ -384,7 +402,7 @@ export function PartyRoomClient({
     playTrack,
   ]);
 
-  const handleNextTrack = async () => {
+  const handleNextTrack = useCallback(async () => {
     triggerFeedback("skip");
     const updated = await sendPartyAction({ action: "next" });
     if (updated?.currentTrack && mode !== "guest") {
@@ -397,7 +415,19 @@ export function PartyRoomClient({
         startSec
       );
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, playTrack]);
+
+  useEffect(() => {
+    if (mode !== "room" || !followDj) {
+      registerTrackEndedHandler(null);
+      return;
+    }
+    registerTrackEndedHandler(() => {
+      void handleNextTrack();
+    });
+    return () => registerTrackEndedHandler(null);
+  }, [followDj, handleNextTrack, mode, registerTrackEndedHandler]);
 
   const handleMoodSwitch = async (moodSlug: string) => {
     setMoodUpdating(true);
@@ -541,9 +571,20 @@ export function PartyRoomClient({
               {party.participants.length} in room
             </span>
             {party.antakshariMode && (
-              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-black text-amber-200">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-black text-amber-200">
                 <Mic2 className="w-3.5 h-3.5 text-[#ff6b2b]" />
-                Antakshari: Start with &ldquo;{party.antakshariLetter || "A"}&rdquo; ({antakshariTimerSec}s)
+                Antakshari: &ldquo;{party.antakshariLetter || "A"}&rdquo; ({antakshariTimerSec > 0 ? `${antakshariTimerSec}s` : "Time up"})
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerFeedback("skip");
+                    void sendPartyAction({ action: "antakshari_pass" });
+                  }}
+                  aria-label="Pass Antakshari turn"
+                  className="ml-1 px-2 py-0.5 rounded-full bg-[#ff6b2b] text-black text-[10px] font-black hover:bg-[#ff7e47]"
+                >
+                  Pass
+                </button>
               </span>
             )}
           </div>
@@ -644,7 +685,12 @@ export function PartyRoomClient({
 
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <button
-              onClick={() => void sendPartyAction({ action: "toggle_antakshari" })}
+              onClick={() => {
+                if (!party.antakshariMode) {
+                  trackGrowthEvent("game_started", { game: "antakshari", roomCode: code });
+                }
+                void sendPartyAction({ action: "toggle_antakshari" });
+              }}
               className={`px-3.5 py-1.5 rounded-full font-bold border transition ${
                 party.antakshariMode
                   ? "bg-amber-400 text-black border-amber-300"
@@ -655,12 +701,15 @@ export function PartyRoomClient({
               {party.antakshariMode ? "Antakshari: ON" : "Start Antakshari"}
             </button>
             <button
-              onClick={() =>
+              onClick={() => {
+                if (party.guessEra?.status !== "active") {
+                  trackGrowthEvent("game_started", { game: "guess_era", roomCode: code });
+                }
                 void sendPartyAction({
                   action:
                     party.guessEra?.status === "active" ? "guess_era_reveal" : "guess_era_start",
-                })
-              }
+                });
+              }}
               className={`px-3.5 py-1.5 rounded-full font-bold border transition ${
                 party.guessEra?.status === "active"
                   ? "bg-[#ff6b2b] text-black border-[#ff6b2b]"
@@ -711,7 +760,6 @@ export function PartyRoomClient({
                   disabled={party.guessEra?.status !== "active"}
                   onClick={() => {
                     triggerFeedback("vote");
-                    trackGrowthEvent("guess_era_answered", { decade: opt });
                     void sendPartyAction({ action: "guess_era_guess", decade: opt as DecadeSlug });
                   }}
                   className={`py-2.5 px-3 rounded-2xl text-xs font-black border transition ${
@@ -767,17 +815,26 @@ export function PartyRoomClient({
 
             {party.currentTrack ? (
               <div className="flex flex-col sm:flex-row items-center gap-5">
-                <img
-                  src={party.currentTrack.artworkUrl || "/icon.svg"}
-                  alt={party.currentTrack.title}
-                  className="w-28 h-28 rounded-2xl object-cover border border-amber-500/30 shadow-xl shrink-0"
-                />
+                <div className="relative shrink-0">
+                  <img
+                    src={party.currentTrack.artworkUrl || "/icon.svg"}
+                    alt={party.currentTrack.title}
+                    className={`w-28 h-28 rounded-full object-cover border-2 border-[#ff6b2b]/60 shadow-xl ${
+                      party.isPlaying || isPlaying
+                        ? "motion-safe:animate-[spin_12s_linear_infinite]"
+                        : ""
+                    }`}
+                  />
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="w-5 h-5 rounded-full bg-[#0b0908] border border-amber-400" />
+                  </div>
+                </div>
                 <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
                   <h2 className="text-xl font-black text-white truncate">
                     {party.currentTrack.title}
                   </h2>
                   <p className="text-sm text-amber-200 truncate">
-                    {party.currentTrack.artistName}
+                    {formatDisplayArtists(party.currentTrack.artistName)}
                   </p>
                   <p className="text-xs text-zinc-400">
                     {party.currentTrack.albumTitle} • {party.currentTrack.releaseYear}
@@ -813,7 +870,10 @@ export function PartyRoomClient({
                     <button
                       onClick={() => {
                         triggerFeedback("skip");
-                        trackGrowthEvent("skip_voted", { roomCode: code });
+                        const willPass = (party.skipVotesCount || 0) + 1 >= skipNeeded;
+                        if (willPass) {
+                          trackGrowthEvent("skip_passed", { roomCode: code });
+                        }
                         void sendPartyAction({ action: "vote_skip" });
                       }}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-bold text-rose-200"
@@ -842,8 +902,9 @@ export function PartyRoomClient({
                   {["🔥", "💃", "🕺", "❤️", "🎉", "🥂"].map((emoji) => (
                     <button
                       key={emoji}
+                      aria-label={`React with ${emoji}`}
                       onClick={() => void sendReaction(emoji)}
-                      className="px-2.5 py-1 rounded-full bg-white/5 hover:bg-[#ff6b2b]/25 border border-white/10 text-base transition active:scale-90"
+                      className="min-w-[40px] min-h-[40px] px-2.5 py-1 rounded-full bg-white/5 hover:bg-[#ff6b2b]/25 border border-white/10 text-base transition active:scale-90"
                     >
                       {emoji}
                     </button>
@@ -904,25 +965,39 @@ export function PartyRoomClient({
               />
             </div>
 
-            <form onSubmit={handleSearchSongs} className="flex gap-2">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={
-                  party.antakshariMode
-                    ? `Search a song starting with '${party.antakshariLetter || "A"}'...`
-                    : "Search Hindi, Punjabi, Marathi, English songs..."
-                }
-                className="flex-1 px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={searching}
-                className="px-5 py-2.5 rounded-xl bg-[#ff6b2b] hover:bg-[#ff7e47] text-sm font-black text-black disabled:opacity-50"
-              >
-                {searching ? "..." : "Find"}
-              </button>
+            <form onSubmit={(e) => void handleSearchSongs(e)} className="space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    party.antakshariMode
+                      ? `Search a song starting with '${party.antakshariLetter || "A"}'...`
+                      : "Search Hindi, Punjabi, Marathi, English songs..."
+                  }
+                  className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={searching}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#ff6b2b] hover:bg-[#ff7e47] text-sm font-black text-black disabled:opacity-50"
+                >
+                  {searching ? "..." : "Find"}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <label className="inline-flex items-center gap-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={partyFullOnly}
+                    onChange={(e) => setPartyFullOnly(e.target.checked)}
+                    className="accent-[#ff6b2b] w-4 h-4"
+                  />
+                  <span>Full tracks only</span>
+                </label>
+                {searchNotice && <span className="text-amber-300">{searchNotice}</span>}
+              </div>
             </form>
 
             {searchResults.length > 0 && (
@@ -941,7 +1016,7 @@ export function PartyRoomClient({
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-white truncate">{track.title}</p>
                         <p className="text-[11px] text-zinc-400 truncate">
-                          {track.artistName} • {track.releaseYear}
+                          {formatDisplayArtists(track.artistName)} • {track.releaseYear}
                         </p>
                       </div>
                     </div>
@@ -1005,11 +1080,22 @@ export function PartyRoomClient({
               </div>
             </div>
 
-            <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1" role="list" aria-label="Live party queue">
               {party.queue.map((item, idx) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.04] border border-amber-500/15"
+                  role="listitem"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      (e.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
+                    }
+                  }}
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/[0.04] border border-amber-500/15 focus:outline-none focus:ring-2 focus:ring-[#ff6b2b]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="text-xs font-mono font-black text-amber-400 w-5 text-center shrink-0">
@@ -1023,7 +1109,7 @@ export function PartyRoomClient({
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-white truncate">{item.track.title}</p>
                       <p className="text-xs text-zinc-400 truncate">
-                        {item.track.artistName} • by{" "}
+                        {formatDisplayArtists(item.track.artistName)} • by{" "}
                         <span className="text-amber-300">{item.addedByName}</span>
                       </p>
                       {item.dedication && (
@@ -1045,7 +1131,8 @@ export function PartyRoomClient({
                           delta: 1,
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#ff6b2b]/15 hover:bg-[#ff6b2b] hover:text-black text-amber-200 border border-[#ff6b2b]/40 text-xs font-black transition"
+                      aria-label={`Upvote ${item.track.title}, current votes ${item.votesCount}`}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full bg-[#ff6b2b]/15 hover:bg-[#ff6b2b] hover:text-black text-amber-200 border border-[#ff6b2b]/40 text-xs font-black transition"
                     >
                       <ThumbsUp className="w-3.5 h-3.5" />
                       {item.votesCount}
@@ -1058,6 +1145,7 @@ export function PartyRoomClient({
                             queueItemId: item.id,
                           })
                         }
+                        aria-label={`Remove ${item.track.title} from queue`}
                         title="Remove from queue"
                         className="p-2 rounded-full bg-white/5 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300"
                       >
@@ -1135,10 +1223,21 @@ export function PartyRoomClient({
                         >
                           <span>{g.displayName}</span>
                           <button
+                            type="button"
+                            onClick={() =>
+                              void sendPartyAction({ action: "kick_guest", participantId: g.id })
+                            }
+                            title={`Kick ${g.displayName} (temporary)`}
+                            className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 hover:bg-amber-500/35"
+                          >
+                            Kick
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               void sendPartyAction({ action: "ban_guest", participantId: g.id })
                             }
-                            title={`Remove & Ban ${g.displayName}`}
+                            title={`Ban device for ${g.displayName}`}
                             className="text-rose-400 hover:text-rose-300"
                           >
                             <UserX className="w-3.5 h-3.5" />
@@ -1308,30 +1407,54 @@ export function PartyRoomClient({
               </div>
             </div>
 
-            <button
-              disabled={exportingRecap}
-              onClick={async () => {
-                setExportingRecap(true);
-                try {
-                  const blob = await exportPartyRecapStory(party);
-                  if (blob) {
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `vibeflow-${party.code}-recap-9x16.png`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    trackGrowthEvent("recap_shared", { roomCode: party.code });
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                disabled={exportingRecap}
+                onClick={async () => {
+                  setExportingRecap(true);
+                  try {
+                    const blob = await exportPartyRecapStory(party);
+                    if (blob) {
+                      trackGrowthEvent("recap_shared", { roomCode: party.code, channel: "png" });
+                    }
+                  } finally {
+                    setExportingRecap(false);
                   }
-                } finally {
-                  setExportingRecap(false);
+                }}
+                className="flex-1 py-3 rounded-2xl bg-[#ff6b2b] hover:bg-[#ff7e47] text-black font-black text-sm flex items-center justify-center gap-2"
+              >
+                <Download className="w-4 h-4" />
+                {exportingRecap ? "Rendering Story..." : "Download 9:16 Card"}
+              </button>
+              <a
+                href={`/api/party/${party.code}/recap-og`}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() =>
+                  trackGrowthEvent("recap_shared", { roomCode: party.code, channel: "og_image" })
                 }
-              }}
-              className="w-full py-3 rounded-2xl bg-[#ff6b2b] hover:bg-[#ff7e47] text-black font-black text-sm flex items-center justify-center gap-2"
-            >
-              <Download className="w-4 h-4" />
-              {exportingRecap ? "Rendering Story..." : "Download 9:16 Recap Card"}
-            </button>
+                className="px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-amber-200 font-bold text-sm flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4 text-[#ff6b2b]" />
+                9:16 Poster
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  const summary = `🎉 ${party.title} Recap (VibeFlow)\n🏆 Top Song: ${recapStats.topSong}\n👑 MVP Guest: ${recapStats.mvpGuest}\n📼 Top Era: ${recapStats.mostPlayedEra}\n⏭ Most Skipped: ${recapStats.mostSkippedSong}\n🖼 Poster: ${window.location.origin}/api/party/${party.code}/recap-og\n\nStart your own room: ${window.location.origin}/party`;
+                  trackGrowthEvent("recap_shared", { roomCode: party.code, channel: "whatsapp" });
+                  window.open(
+                    `https://wa.me/?text=${encodeURIComponent(summary)}`,
+                    "_blank",
+                    "noopener,noreferrer"
+                  );
+                }}
+                className="px-4 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-sm flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-4 h-4" />
+                WhatsApp
+              </button>
+            </div>
           </div>
         </div>
       )}

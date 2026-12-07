@@ -5,16 +5,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
-  ArrowRight,
+  ChevronDown,
+  ChevronUp,
   Flame,
-  History,
+  Globe2,
   Play,
   QrCode,
   Radio,
+  Search,
   Sparkles,
   ThumbsUp,
   Ticket,
   Users,
+  X,
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
@@ -22,11 +25,23 @@ import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 import { TrackCard } from "@/components/player/TrackCard";
 import { triggerFeedback } from "@/lib/audio/feedback";
 import { LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { formatDisplayArtists } from "@/lib/music/metadataUtils";
 import { EraTimeMachine } from "@/components/era/EraTimeMachine";
 import { MoodIcon } from "@/components/icons/MoodIcon";
 import { trackGrowthEvent } from "@/lib/analytics/posthogClient";
 import type { HomeSection } from "@/lib/music/catalog";
-import type { ListeningHistoryEntry, Track } from "@/types/music";
+import type { Track } from "@/types/music";
+
+const PRIMARY_MOOD_SLUGS = new Set([
+  "house-party",
+  "bollywood-night",
+  "punjabi-night",
+  "retro-night",
+  "chill-evening",
+  "workout-session",
+]);
+
+const PRIMARY_LANGUAGE_SLUGS = ["hindi", "punjabi", "marathi", "tamil", "telugu", "english"];
 
 interface HomeClientProps {
   initialSections: HomeSection[];
@@ -78,68 +93,29 @@ function LazyHomeRow({
   );
 }
 
-const PREVIEW_VOTERS = [
-  { name: "Aarav", emoji: "🔥" },
-  { name: "Diya", emoji: "🧡" },
-  { name: "Rohan", emoji: "🎉" },
-  { name: "Meera", emoji: "💃" },
-];
-
 export function HomeClient({ initialSections }: HomeClientProps) {
   const router = useRouter();
   const { isPlaying, playTrack, currentTrack } = usePlayer();
   const { user } = useAuth();
   const [sections] = useState<HomeSection[]>(initialSections);
-  const [recommended, setRecommended] = useState<Track[]>([]);
-  const [recentlyPlayed, setRecentlyPlayed] = useState<ListeningHistoryEntry[]>([]);
   const [roomCodeInput, setRoomCodeInput] = useState("");
   const [startingRoom, setStartingRoom] = useState(false);
-  const [langTab, setLangTab] = useState<"india" | "world">("india");
+  const [moreMoodsOpen, setMoreMoodsOpen] = useState(false);
+  const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const [langQuery, setLangQuery] = useState("");
   const [qrUrl, setQrUrl] = useState<string>("");
-  const mountTimeRef = useRef<number>(Date.now());
-
-  const [previewVotes, setPreviewVotes] = useState<[number, number, number]>([14, 9, 6]);
-  const [lastVoterIdx, setLastVoterIdx] = useState(0);
-  const [votePulse, setVotePulse] = useState(false);
+  const [previewVotes, setPreviewVotes] = useState<Record<string, number>>({});
+  const mountTimeRef = useRef<number>(0);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setPreviewVotes((prev) => {
-        const bumpSlot = Math.floor(Math.random() * 3);
-        const next: [number, number, number] = [...prev] as [number, number, number];
-        next[bumpSlot] = next[bumpSlot] >= 32 ? 6 + bumpSlot * 3 : next[bumpSlot] + 1;
-        return next;
-      });
-      setLastVoterIdx((i) => (i + 1) % PREVIEW_VOTERS.length);
-      setVotePulse(true);
-      setTimeout(() => setVotePulse(false), 550);
-    }, 2400);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    fetch("/api/party/VIBE26/qr")
+    mountTimeRef.current = Date.now();
+    fetch("/api/party/START/qr")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { dataUrl?: string } | null) => {
         if (d?.dataUrl) setQrUrl(d.dataUrl);
       })
       .catch(() => {});
   }, []);
-
-  useEffect(() => {
-    if (!user) {
-      setRecommended([]);
-      setRecentlyPlayed([]);
-      return;
-    }
-    fetch("/api/music/home")
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.recommended)) setRecommended(data.recommended);
-        if (Array.isArray(data.recentlyPlayed)) setRecentlyPlayed(data.recentlyPlayed);
-      })
-      .catch(() => {});
-  }, [user]);
 
   const handleStartRoom = async () => {
     triggerFeedback("join");
@@ -159,10 +135,12 @@ export function HomeClient({ initialSections }: HomeClientProps) {
       });
       const data = await res.json();
       if (res.ok && data.party?.code) {
+        const elapsedMs = Math.max(400, startMs - mountTimeRef.current);
         if (data.hostToken) {
           localStorage.setItem(`vibeflow_host_token_${data.party.code}`, data.hostToken);
         }
         trackGrowthEvent("room_created", { source: "hero_cta" });
+        trackGrowthEvent("time_to_first_room", { valueMs: elapsedMs });
         router.push(`/party/${data.party.code}`);
       }
     } finally {
@@ -191,21 +169,26 @@ export function HomeClient({ initialSections }: HomeClientProps) {
 
   const popularTracks = useMemo(() => {
     const heroId = heroTrack?.id;
-    return (trendingSection?.tracks || []).filter((t) => t.id !== heroId).slice(0, 12);
+    return (trendingSection?.tracks || []).filter((t) => t.id !== heroId).slice(0, 8);
   }, [heroTrack?.id, trendingSection]);
+
+  const primaryMoods = PARTY_MOODS.filter((m) => PRIMARY_MOOD_SLUGS.has(m.slug));
+  const occasionMoods = PARTY_MOODS.filter((m) => !PRIMARY_MOOD_SLUGS.has(m.slug));
+  const primaryLanguages = PRIMARY_LANGUAGE_SLUGS.map((slug) =>
+    LANGUAGES.find((l) => l.slug === slug)
+  ).filter((x): x is NonNullable<typeof x> => Boolean(x));
 
   const cleanedCode = roomCodeInput.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   const codeValid = cleanedCode.length >= 4 && cleanedCode.length <= 6;
-  const activeVoter = PREVIEW_VOTERS[lastVoterIdx];
 
   return (
-    <div className="space-y-12 pb-12">
+    <div className="space-y-8 pb-12">
       {/* 1. PARTY-FIRST MARQUEE HERO + LIVE TICKET-STUB PREVIEW */}
       <section className="relative overflow-hidden border-b border-amber-500/15">
         <div className="pointer-events-none absolute inset-0">
           <div
             className={`absolute -top-28 left-10 w-[460px] h-[460px] rounded-full blur-[150px] transition-all duration-700 ${
-              votePulse || isPlaying ? "bg-[#ff6b2b]/25 scale-105" : "bg-[#ff6b2b]/15"
+              isPlaying ? "bg-[#ff6b2b]/25 scale-105" : "bg-[#ff6b2b]/15"
             }`}
           />
           <div className="absolute bottom-0 right-10 w-[380px] h-[380px] rounded-full bg-amber-500/15 blur-[130px]" />
@@ -226,7 +209,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.05 }}
-              className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white"
+              className="font-display text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white"
             >
               Aux ki ladai khatam.{" "}
               <span className="bg-gradient-to-r from-[#ff6b2b] via-amber-400 to-orange-300 bg-clip-text text-transparent">
@@ -291,28 +274,26 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           <div className="lg:col-span-5">
             <div
               className={`ticket-stub rounded-3xl p-5 sm:p-6 space-y-4 relative overflow-hidden transition-shadow duration-500 ${
-                votePulse || isPlaying ? "marquee-glow" : ""
+                isPlaying ? "marquee-glow" : ""
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                  <span className="w-2 h-2 rounded-full bg-[#ff6b2b] animate-ping" />
-                  Admit One • Live Preview
+                  <span className="w-2 h-2 rounded-full bg-[#ff6b2b] motion-safe:animate-ping" />
+                  Admit One • Live Deck
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] text-amber-100 px-2.5 py-0.5 rounded-full bg-[#ff6b2b]/20 border border-[#ff6b2b]/40">
                   <Users className="w-3 h-3 text-[#ff6b2b]" />
-                  {activeVoter.emoji} {activeVoter.name} voted
+                  Scan QR to Start
                 </span>
               </div>
 
               <div className="flex items-center gap-4">
                 <div className="shrink-0 w-20 h-20 rounded-2xl bg-white p-1.5 shadow-lg flex items-center justify-center relative overflow-hidden">
                   {qrUrl ? (
-                    <motion.img
+                    <img
                       src={qrUrl}
-                      alt="Sample Party Room QR Code"
-                      animate={{ rotate: [0, 3, -3, 0] }}
-                      transition={{ repeat: Infinity, duration: 7, ease: "easeInOut" }}
+                      alt="Launch VibeFlow Party Room QR Code"
                       className="w-full h-full object-contain"
                     />
                   ) : (
@@ -332,7 +313,9 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                         Now Spinning
                       </span>
                       <p className="text-sm font-bold text-white truncate">{heroTrack.title}</p>
-                      <p className="text-xs text-zinc-400 truncate">{heroTrack.artistName}</p>
+                      <p className="text-xs text-zinc-400 truncate">
+                        {formatDisplayArtists(heroTrack.artistName)}
+                      </p>
                       <button
                         type="button"
                         onClick={() => {
@@ -358,26 +341,42 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 {(heroQueuePreview.slice(1, 4).length > 0
                   ? heroQueuePreview.slice(1, 4)
                   : [heroTrack].filter((t): t is Track => Boolean(t))
-                ).map((item, idx) => (
-                  <div
-                    key={`${item.id}-pv-${idx}`}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-amber-500/15"
-                  >
-                    <span className="text-xs text-zinc-200 truncate">
-                      {idx + 1}. {item.title}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-amber-300 shrink-0">
-                      <ThumbsUp className="w-3 h-3" />+{previewVotes[idx] ?? 5}
-                    </span>
-                  </div>
-                ))}
+                ).map((item, idx) => {
+                  const baseVotes = Math.max(1, 5 - idx * 2);
+                  const votes = previewVotes[item.id] ?? baseVotes;
+                  return (
+                    <div
+                      key={`${item.id}-pv-${idx}`}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-amber-500/15"
+                    >
+                      <span className="text-xs text-zinc-200 truncate">
+                        {idx + 1}. {item.title}{" "}
+                        <span className="text-[10px] text-zinc-500">({item.releaseYear})</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerFeedback("vote");
+                          setPreviewVotes((prev) => ({
+                            ...prev,
+                            [item.id]: (prev[item.id] ?? baseVotes) + 1,
+                          }));
+                        }}
+                        aria-label={`Upvote ${item.title}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ff6b2b]/15 hover:bg-[#ff6b2b]/30 text-xs font-mono font-bold text-amber-300 shrink-0 transition"
+                      >
+                        <ThumbsUp className="w-3 h-3" /> {votes}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
         {/* 2. HOW NO-AUX WORKS IN 3 STEPS */}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
@@ -389,7 +388,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             {
               step: "02",
               title: "Add Songs & Dedications",
-              desc: "Guests search Bollywood, Punjabi, Marathi, Retro or Global hits and attach birthday/shoutout messages.",
+              desc: "Guests search Bollywood, Punjabi, Marathi, Retro or Global hits and attach shoutout messages.",
             },
             {
               step: "03",
@@ -399,118 +398,95 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           ].map((card) => (
             <div
               key={card.step}
-              className="ticket-stub rounded-2xl p-5 flex items-start gap-4"
+              className="ticket-stub rounded-2xl p-4 sm:p-5 flex items-start gap-4"
             >
               <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff6b2b] to-amber-500 text-xs font-black text-black flex items-center justify-center shrink-0">
                 {card.step}
               </span>
               <div>
                 <h2 className="text-base font-bold text-white">{card.title}</h2>
-                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">{card.desc}</p>
+                <p className="text-xs text-zinc-300 mt-1 leading-relaxed">{card.desc}</p>
               </div>
             </div>
           ))}
         </section>
 
-        {/* 3. PARTY MOODS & SEASONAL PACKS */}
-        <section className="space-y-3.5">
+        {/* 3. MOODS (6 Primary + Expandable Occasions) */}
+        <section className="space-y-4">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
               <Flame className="w-4 h-4 text-[#ff6b2b]" />
-              Party Moods &amp; Seasonal Room Packs
+              Party Moods &amp; Occasions
             </h2>
-            <Link href="/party" className="text-xs font-medium text-amber-300 hover:text-amber-200">
-              Customize Room →
-            </Link>
+            <button
+              type="button"
+              onClick={() => setMoreMoodsOpen((o) => !o)}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-amber-300 transition"
+            >
+              {moreMoodsOpen ? "Show fewer" : "More occasions"}
+              {moreMoodsOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
-          <div className="flex gap-2.5 overflow-x-auto pb-1">
-            {PARTY_MOODS.map((mood) => (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {primaryMoods.map((mood) => (
               <Link
                 key={mood.slug}
                 href={`/party?mood=${mood.slug}`}
-                className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-amber-500/20 hover:border-[#ff6b2b] text-sm text-zinc-200 transition"
+                className="group min-h-[48px] inline-flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-[#161210] hover:bg-[#1f1814] border border-amber-500/20 hover:border-[#ff6b2b] text-xs sm:text-sm text-zinc-200 transition"
               >
-                <MoodIcon mood={mood.slug} className="w-4 h-4 text-[#ff6b2b]" />
-                <span className="font-semibold text-white">{mood.name}</span>
+                <span
+                  className={`w-8 h-8 rounded-xl bg-gradient-to-br ${mood.gradient} flex items-center justify-center shrink-0 shadow-sm`}
+                >
+                  <MoodIcon mood={mood.slug} className="w-4 h-4 text-white" />
+                </span>
+                <span className="font-semibold text-white truncate">{mood.name}</span>
               </Link>
             ))}
           </div>
+
+          {moreMoodsOpen && (
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              {occasionMoods.map((mood) => (
+                <Link
+                  key={mood.slug}
+                  href={`/party?mood=${mood.slug}`}
+                  className="min-h-[44px] inline-flex items-center gap-2 pl-2 pr-3.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/15 border border-amber-500/20 hover:border-[#ff6b2b] text-xs text-zinc-200 transition"
+                >
+                  <span
+                    className={`w-7 h-7 rounded-full bg-gradient-to-br ${mood.gradient} flex items-center justify-center shrink-0`}
+                  >
+                    <MoodIcon mood={mood.slug} className="w-3.5 h-3.5 text-white" />
+                  </span>
+                  <span className="font-semibold text-white">{mood.name}</span>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* 4. ERA TIME MACHINE (1930–2026) */}
         <EraTimeMachine />
 
-        {/* LOGGED-IN PERSONALIZATION ONLY */}
-        {user && recentlyPlayed.length > 0 && (
-          <LazyHomeRow>
-            <section className="space-y-3.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                  <History className="w-4 h-4 text-amber-400" />
-                  Recently Played
-                </h2>
-                <Link href="/library" className="text-xs font-medium text-amber-300 hover:text-amber-200">
-                  History →
-                </Link>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                {recentlyPlayed.slice(0, 8).map((entry) => (
-                  <TrackCard
-                    key={entry.id}
-                    track={entry.track}
-                    queueContext={recentlyPlayed.map((e) => e.track)}
-                    sourceContext="recent"
-                    compact
-                  />
-                ))}
-              </div>
-            </section>
-          </LazyHomeRow>
-        )}
-
-        {user && recommended.length > 0 && (
-          <LazyHomeRow>
-            <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-white">
-                  Recommended For {user.fullName.split(" ")[0]}
-                </h2>
-                <Link href="/discover" className="text-xs font-medium text-amber-300 hover:text-amber-200">
-                  See All →
-                </Link>
-              </div>
-              <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-                {recommended.slice(0, 10).map((track) => (
-                  <div key={track.id} className="w-44 sm:w-48 shrink-0 snap-start">
-                    <TrackCard
-                      track={track}
-                      queueContext={recommended}
-                      sourceContext="recommended"
-                    />
-                  </div>
-                ))}
-              </div>
-            </section>
-          </LazyHomeRow>
-        )}
-
-        {/* 5. POPULAR RIGHT NOW */}
+        {/* 5. TRENDING (8 cards max) */}
         {popularTracks.length > 0 && (
           <LazyHomeRow>
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Popular Right Now</h2>
+                  <h2 className="text-xl font-bold text-white">Trending Now</h2>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Fresh party crowd-pleasers across India &amp; global charts
+                    Verified party crowd-pleasers across India &amp; global charts
                   </p>
                 </div>
-                <Link href="/discover" className="text-xs font-medium text-amber-300 hover:text-amber-200 shrink-0">
-                  See All →
+                <Link
+                  href="/discover"
+                  className="inline-flex items-center min-h-[44px] px-3 text-xs font-bold text-amber-300 hover:text-amber-200 shrink-0"
+                >
+                  See all →
                 </Link>
               </div>
               <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-                {popularTracks.map((track) => (
+                {popularTracks.slice(0, 8).map((track) => (
                   <div key={`pop-${track.id}`} className="w-44 sm:w-48 shrink-0 snap-start">
                     <TrackCard
                       track={track}
@@ -524,47 +500,35 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           </LazyHomeRow>
         )}
 
-        {/* 6. REGIONAL LANGUAGES & CINEMA STRIP */}
+        {/* 6. ONE LANGUAGE STRIP (6 chips + searchable "All 33 languages" sheet) */}
         <LazyHomeRow>
-          <section className="space-y-5">
+          <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-bold text-white flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[#ff6b2b]" />
-                  {regionalSection ? regionalSection.title : "Regional Cinema & Languages"}
+                  {regionalSection ? regionalSection.title : "Languages & Regional Cinema"}
                 </h2>
-                {regionalSection && (
-                  <p className="text-xs text-zinc-400 mt-0.5">{regionalSection.subtitle}</p>
-                )}
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Strict verified language collections across India &amp; the world
+                </p>
               </div>
-              <div className="inline-flex rounded-full bg-white/5 p-1 border border-amber-500/20">
-                <button
-                  type="button"
-                  onClick={() => setLangTab("india")}
-                  className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
-                    langTab === "india" ? "bg-[#ff6b2b] text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  India ({LANGUAGES.filter((l) => l.regionGroup === "india").length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLangTab("world")}
-                  className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
-                    langTab === "world" ? "bg-[#ff6b2b] text-white" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  World ({LANGUAGES.filter((l) => l.regionGroup === "world").length})
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setLangSheetOpen(true)}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full bg-white/5 hover:bg-[#ff6b2b]/20 border border-amber-500/25 text-xs font-bold text-amber-200 transition"
+              >
+                <Globe2 className="w-3.5 h-3.5 text-[#ff6b2b]" />
+                All {LANGUAGES.length} languages
+              </button>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {LANGUAGES.filter((l) => l.regionGroup === langTab).map((lang) => (
+              {primaryLanguages.map((lang) => (
                 <Link
                   key={lang.slug}
                   href={`/discover?language=${lang.slug}`}
-                  className="px-3.5 py-2 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-amber-500/15 hover:border-[#ff6b2b] text-xs font-medium text-zinc-200 transition inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-amber-500/15 hover:border-[#ff6b2b] text-xs font-medium text-zinc-200 transition inline-flex items-center gap-1.5"
                 >
                   <span className="font-semibold text-white">{lang.name}</span>
                   <span className="text-zinc-400">{lang.nativeName}</span>
@@ -574,7 +538,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
 
             {regionalSection && regionalSection.tracks.length > 0 && (
               <div className="flex gap-4 overflow-x-auto pb-2 snap-x">
-                {regionalSection.tracks.map((track) => (
+                {regionalSection.tracks.slice(0, 8).map((track) => (
                   <div key={`reg-${track.id}`} className="w-44 sm:w-48 shrink-0 snap-start">
                     <TrackCard
                       track={track}
@@ -585,19 +549,67 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 ))}
               </div>
             )}
-
-            <div className="pt-2 flex justify-center">
-              <Link
-                href="/discover"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/5 hover:bg-[#ff6b2b]/15 border border-amber-500/25 text-sm font-semibold text-white transition"
-              >
-                Explore All Decades (1930–2026), Genres, Artists &amp; Albums on Discover
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
           </section>
         </LazyHomeRow>
       </div>
+
+      {/* Searchable All-33 Languages Sheet */}
+      {langSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Browse all 33 languages"
+        >
+          <div className="ticket-stub rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-w-xl w-full max-h-[85vh] flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-black text-white flex items-center gap-2">
+                <Globe2 className="w-4 h-4 text-[#ff6b2b]" />
+                All {LANGUAGES.length} Languages
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLangSheetOpen(false)}
+                aria-label="Close languages sheet"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-zinc-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3.5" />
+              <input
+                type="text"
+                value={langQuery}
+                onChange={(e) => setLangQuery(e.target.value)}
+                placeholder="Search Hindi, Marathi, Konkani, Korean..."
+                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl bg-white/5 border border-white/15 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
+              />
+            </div>
+            <div className="overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-2 pr-1">
+              {LANGUAGES.filter((l) => {
+                const q = langQuery.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  l.name.toLowerCase().includes(q) ||
+                  l.nativeName.toLowerCase().includes(q) ||
+                  l.regionLabel.toLowerCase().includes(q)
+                );
+              }).map((lang) => (
+                <Link
+                  key={`sheet-${lang.slug}`}
+                  href={`/discover?language=${lang.slug}`}
+                  onClick={() => setLangSheetOpen(false)}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-white/10 hover:border-[#ff6b2b] flex flex-col justify-center transition"
+                >
+                  <span className="text-xs font-bold text-white">{lang.name}</span>
+                  <span className="text-[11px] text-zinc-400 truncate">{lang.nativeName}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -83,14 +83,18 @@ export default function ProfileSettingsPage() {
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    setAppSettings(loadAppSettings());
+    const t = setTimeout(() => setAppSettings(loadAppSettings()), 0);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
     if (user) {
-      setFullName(user.fullName);
-      setLangs(user.preferredLanguages || []);
-      setGenres(user.preferredGenres || []);
+      const t = setTimeout(() => {
+        setFullName(user.fullName);
+        setLangs(user.preferredLanguages || []);
+        setGenres(user.preferredGenres || []);
+      }, 0);
+      return () => clearTimeout(t);
     }
   }, [user]);
 

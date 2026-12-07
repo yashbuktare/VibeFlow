@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/lib/db/repository";
 import type { AlbumSummary, Track } from "@/types/music";
+
+const favoriteSchema = z.object({
+  itemType: z.enum(["song", "album"]),
+  track: z.record(z.string(), z.unknown()).optional(),
+  album: z.record(z.string(), z.unknown()).optional(),
+});
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -18,21 +25,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Sign in to save favorites" }, { status: 401 });
   }
 
-  const body = (await req.json().catch(() => null)) as {
-    itemType?: "song" | "album";
-    track?: Track;
-    album?: AlbumSummary;
-  } | null;
-
-  if (!body?.itemType || (body.itemType === "song" && !body.track) || (body.itemType === "album" && !body.album)) {
+  const body = await req.json().catch(() => null);
+  const parsed = favoriteSchema.safeParse(body);
+  if (
+    !parsed.success ||
+    (parsed.data.itemType === "song" && !parsed.data.track) ||
+    (parsed.data.itemType === "album" && !parsed.data.album)
+  ) {
     return NextResponse.json({ error: "Invalid favorite payload" }, { status: 400 });
   }
 
   const result = await db.toggleFavorite({
     userId: user.id,
-    itemType: body.itemType,
-    track: body.track,
-    album: body.album,
+    itemType: parsed.data.itemType,
+    track: parsed.data.track as Track | undefined,
+    album: parsed.data.album as AlbumSummary | undefined,
   });
 
   const favorites = await db.listFavorites(user.id);

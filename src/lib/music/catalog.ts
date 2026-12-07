@@ -1,10 +1,12 @@
 import { db } from "@/lib/db/repository";
-import { getTrendingAudiusTracks, searchAudiusTracks } from "@/lib/music/audius";
+import { catalogRecordToTrack, catalogStore } from "@/lib/catalog/store";
+import { normalizeTrackToCatalog } from "@/lib/catalog/normalizer";
+import { searchAudiusTracks } from "@/lib/music/audius";
 import { searchItunesTracks } from "@/lib/music/itunes";
 import { searchSpotifyTracks } from "@/lib/music/spotify";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import { dedupeTracksGlobal } from "@/lib/music/metadataUtils";
-import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
+import { expandSearchQueries, matchesHinglishQuery } from "@/lib/music/transliterate";
 import type {
   DecadeSlug,
   FavoriteItem,
@@ -24,6 +26,7 @@ export interface SearchFilters {
   decade?: DecadeSlug | "";
   language?: LanguageSlug | "";
   genre?: GenreSlug | "";
+  mood?: PartyMoodSlug | "";
   year?: number | null;
   limit?: number;
   offset?: number;
@@ -44,6 +47,20 @@ const ALL_ERA_SEEDS = [
   "mohammed rafi lata mangeshkar",
   "badshah karan aujla",
   "sushin shyam malayalam",
+  "ar rahman hindi",
+  "shreya ghoshal",
+  "sonu nigam kk",
+  "asha bhosle",
+  "mukesh old hindi",
+  "kl saigal vintage",
+  "udit narayan alka yagnik",
+  "honey singh yo yo",
+  "mc stan divine",
+  "prateek kuhad anuv jain",
+  "kirtidan gadhvi gujarati",
+  "pawan singh bhojpuri",
+  "zubeen garg assamese",
+  "vijay prakash kannada",
   "bts blackpink",
   "bad bunny shakira",
 ];
@@ -51,16 +68,55 @@ const ALL_ERA_SEEDS = [
 export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   const limit = Math.min(filters.limit || 24, 50);
   const offset = Math.max(0, filters.offset || 0);
+
+  // 1. Owned Catalog First (strict verified-only filter across language, era, genre, mood, fullOnly)
+  const ownedMatches = await catalogStore.queryVerifiedTracks({
+    query: filters.query,
+    decade: filters.decade,
+    language: filters.language,
+    genre: filters.genre,
+    mood: filters.mood,
+    fullOnly: filters.fullOnly,
+    limit,
+    offset,
+  });
+
+  // For browse/filter pages (no free-text query), serve ONLY from our verified owned catalog
+  if (!filters.query?.trim()) {
+    if (filters.fullOnly && ownedMatches.length === 0) {
+      // Supplement fullOnly browse with verified Audius tracks normalized into Track format
+      const audiusRes = await searchAudiusTracks("bollywood indie pop", {
+        limit,
+        languageHint: filters.language || "english",
+      });
+      return dedupeTracks(
+        audiusRes
+          .map((r) => normalizeTrackToCatalog(r, { forceVerified: true }))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x && !x.track.hidden))
+          .map((x) => catalogRecordToTrack(x.track))
+      ).slice(0, limit);
+    }
+    return ownedMatches;
+  }
+
+  // When user runs an explicit search query and owned catalog already has a rich result page, return it cleanly
+  if (ownedMatches.length >= Math.min(limit, 12) || offset > 0) {
+    return ownedMatches;
+  }
+
   const pageIdx = Math.floor(offset / limit);
   const terms: string[] = [];
   const langMeta = filters.language
     ? LANGUAGES.find((l) => l.slug === filters.language)
     : undefined;
 
-  if (filters.query?.trim()) {
-    const rawQ = filters.query.trim();
-    const expanded = hasNonLatinScript(rawQ) ? transliterateToRoman(rawQ) : rawQ;
-    terms.push(expanded);
+  const moodMeta = filters.mood
+    ? PARTY_MOODS.find((m) => m.slug === filters.mood)
+    : undefined;
+  const queryVariants = filters.query?.trim() ? expandSearchQueries(filters.query.trim()) : [];
+
+  if (queryVariants.length > 0) {
+    terms.push(queryVariants[queryVariants.length - 1]);
   }
   if (langMeta) {
     const baseSeedIdx = pageIdx * 3;
@@ -73,6 +129,9 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   if (filters.genre) {
     const g = GENRES.find((item) => item.slug === filters.genre);
     if (g) terms.push(g.name);
+  }
+  if (moodMeta && !filters.query?.trim()) {
+    terms.push(moodMeta.searchSeeds[pageIdx % moodMeta.searchSeeds.length]);
   }
   if (filters.year) {
     terms.push(String(filters.year));
@@ -113,7 +172,10 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
       ? ALL_ERA_SEEDS[(pageIdx + 2) % ALL_ERA_SEEDS.length]
       : null;
 
-  const [itunesPrimary, itunesSecondarySeed, itunesTertiarySeed, spotifyTracks, audiusTracks] = await Promise.all([
+  const extraQueryVariant =
+    queryVariants.length > 1 ? queryVariants[0] : null;
+
+  const [itunesPrimary, itunesSecondarySeed, itunesTertiarySeed, itunesVariantSeed, spotifyTracks, audiusTracks] = await Promise.all([
     filters.fullOnly
       ? Promise.resolve([])
       : searchItunesTracks(searchTerm, {
@@ -138,69 +200,124 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
           languageHint: filters.language || undefined,
         })
       : Promise.resolve([]),
-    filters.fullOnly ? Promise.resolve([]) : searchSpotifyTracks(searchTerm, 12),
-    filters.fullOnly || !filters.language || filters.language === "english" || filters.language === "hindi"
+    !filters.fullOnly && extraQueryVariant
+      ? searchItunesTracks(extraQueryVariant, {
+          country,
+          limit: 15,
+          offset: itunesOffset,
+          languageHint: filters.language || undefined,
+        })
+      : Promise.resolve([]),
+    filters.fullOnly
+      ? Promise.resolve([])
+      : searchSpotifyTracks(searchTerm, 15, filters.language || undefined),
+    filters.fullOnly || !filters.language || filters.language === "english" || filters.language === "hindi" || filters.language === "punjabi"
       ? searchAudiusTracks(searchTerm, {
-          limit: filters.fullOnly ? limit : 6,
+          limit: filters.fullOnly ? limit : 8,
           languageHint: filters.language || undefined,
         })
       : Promise.resolve([]),
   ]);
 
   let combined = dedupeTracks([
+    ...ownedMatches,
     ...(filters.fullOnly
       ? audiusTracks
-      : [...itunesPrimary, ...itunesSecondarySeed, ...itunesTertiarySeed, ...spotifyTracks, ...audiusTracks]),
+      : [
+          ...itunesPrimary,
+          ...itunesSecondarySeed,
+          ...itunesTertiarySeed,
+          ...itunesVariantSeed,
+          ...spotifyTracks,
+          ...audiusTracks,
+        ])
+      .map((raw) => normalizeTrackToCatalog(raw, { queryLanguageHint: filters.language || undefined }))
+      .filter((x): x is NonNullable<typeof x> => Boolean(x && !x.track.hidden))
+      .map((x) => catalogRecordToTrack(x.track)),
   ]);
 
-  if (filters.language && filters.language !== "punjabi" && !filters.query?.trim()) {
-    const filtered = combined.filter(
-      (t) =>
-        !(
-          t.artistName.toLowerCase().includes("karan aujla") ||
-          t.artistName.toLowerCase().includes("diljit dosanjh")
+  // Strict language filter: never leak another language when a language is explicitly chosen
+  if (filters.language) {
+    combined = combined.filter((t) => t.language === filters.language);
+    if (combined.length < 6 && langMeta && !filters.query?.trim()) {
+      const langBatches = await Promise.all(
+        langMeta.searchSeeds.slice(0, 3).map((s) =>
+          searchItunesTracks(s, {
+            country,
+            limit: 16,
+            offset: itunesOffset,
+            languageHint: filters.language || undefined,
+          })
         )
-    );
-    if (filtered.length >= 6) combined = filtered;
+      );
+      combined = dedupeTracks([
+        ...combined,
+        ...langBatches.flat().filter((t) => t.language === filters.language),
+      ]);
+    }
   }
 
-  // If filtering by decade without exact year, enrich with decade seeds and prioritize original-era releases
+  // Strict genre filter: match track genre or moodTags
+  if (filters.genre) {
+    const genreFiltered = combined.filter(
+      (t) => t.genre === filters.genre || t.moodTags.includes(filters.genre!)
+    );
+    if (genreFiltered.length > 0 || !filters.query?.trim()) {
+      combined = genreFiltered;
+    }
+  }
+
+  // Strict decade filter: never leak songs from another era (e.g. a 2009 song in 2020-2026)
   if (filters.decade && !filters.fullOnly) {
     const dec = DECADES.find((d) => d.slug === filters.decade);
     if (dec) {
-      const strict = combined.filter(
+      let strict = combined.filter(
         (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
       );
-      if (strict.length >= 10) {
-        combined = strict;
-      } else {
+      if (strict.length < 10) {
         const extraBatches = await Promise.all(
           dec.searchSeeds.slice(0, 4).map((seed) =>
             searchItunesTracks(
-              filters.query?.trim() ? `${filters.query.trim()} ${seed}` : seed,
+              filters.query?.trim()
+                ? `${queryVariants[queryVariants.length - 1] || filters.query.trim()} ${seed}`
+                : langMeta
+                ? `${langMeta.name} ${seed}`
+                : seed,
               { country, limit: 20, offset, languageHint: filters.language || undefined }
             )
           )
         );
         const extraStrict = extraBatches
           .flat()
-          .filter((t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear);
-        const strictMerged = dedupeTracks([...strict, ...extraStrict]);
-        combined =
-          strictMerged.length > 0
-            ? strictMerged
-            : dedupeTracks([...combined, ...extraBatches.flat()]);
+          .filter(
+            (t) =>
+              t.releaseYear >= dec.startYear &&
+              t.releaseYear <= dec.endYear &&
+              (!filters.language || t.language === filters.language)
+          );
+        strict = dedupeTracks([...strict, ...extraStrict]);
       }
+      combined = strict;
     }
   }
 
   if (filters.year) {
-    const byYear = combined.filter((t) => t.releaseYear === filters.year);
-    if (byYear.length > 0) combined = byYear;
+    combined = combined.filter((t) => t.releaseYear === filters.year);
   }
 
-  // Prioritize tracks with playable audio streams
-  combined.sort((a, b) => Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl)));
+  // Hinglish / Indic match boost when searching by query
+  if (filters.query?.trim()) {
+    const qRaw = filters.query.trim();
+    combined.sort((a, b) => {
+      const aMatch = matchesHinglishQuery(`${a.title} ${a.artistName} ${a.albumTitle}`, qRaw) ? 1 : 0;
+      const bMatch = matchesHinglishQuery(`${b.title} ${b.artistName} ${b.albumTitle}`, qRaw) ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl));
+    });
+  } else {
+    // Prioritize tracks with playable audio streams
+    combined.sort((a, b) => Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl)));
+  }
 
   const sliced = combined.slice(0, limit);
   void db.cacheTracks(sliced);
@@ -216,266 +333,61 @@ export interface HomeSection {
   tracks: Track[];
 }
 
-let cachedHome: { sections: HomeSection[]; expiresAt: number } | null = null;
-
-interface HomeSpec {
-  id: string;
-  title: string;
-  subtitle: string;
-  badge: string;
-  href: string;
-  queries: Array<{ term: string; languageHint?: LanguageSlug }>;
-  country: string;
-  yearRange?: [number, number];
-  requireLanguage?: LanguageSlug;
-}
-
 export async function getHomeCollections(): Promise<HomeSection[]> {
-  if (cachedHome && cachedHome.expiresAt > Date.now()) {
-    return cachedHome.sections;
-  }
-
-  const specs: HomeSpec[] = [
+  // Homepage rows read strictly from owned verified collections (never live API calls at render time)
+  const collectionSpecs: Array<{
+    slug: string;
+    id: string;
+    title: string;
+    subtitle: string;
+    badge: string;
+    href: string;
+  }> = [
     {
+      slug: "editorial-hero-spotlight",
       id: "hero-spotlight",
       title: "Live Party Deck Preview",
-      subtitle: "Host-ready anthems queued in the interactive Party preview",
+      subtitle: "Verified party anthems queued in the interactive deck",
       badge: "NO-AUX DECK",
       href: "/party",
-      queries: [{ term: "sauda khara khara good newwz", languageHint: "hindi" }],
-      country: "IN",
     },
     {
+      slug: "editorial-trending",
       id: "trending",
       title: "Popular Right Now",
-      subtitle: "High-rotation tracks lighting up speakers across India & globally",
+      subtitle: "High-rotation tracks across India & global charts",
       badge: "HOT",
-      href: "/discover?sort=trending",
-      queries: [
-        { term: "karan aujla tauba tauba" },
-        { term: "arijit singh 2024 2025", languageHint: "hindi" },
-        { term: "the weeknd sabrina carpenter", languageHint: "english" },
-      ],
-      country: "IN",
+      href: "/discover",
     },
     {
-      id: "recent-2026",
-      title: "2020–2026 Fresh Hits",
-      subtitle: "Verified 2020–2026 releases, chartbusters & party anthems",
-      badge: "2020–2026",
-      href: "/discover?decade=2020-2026",
-      queries: [
-        { term: "anirudh leo" },
-        { term: "ap dhillon", languageHint: "punjabi" },
-        { term: "animal ranbir kapoor", languageHint: "hindi" },
-      ],
-      country: "IN",
-      yearRange: [2020, 2026],
-    },
-    {
-      id: "2010s",
-      title: "2010s Favorites",
-      subtitle: "2010–2019 Bollywood soundtracks, EDM drops & party classics",
-      badge: "2010–2019",
-      href: "/discover?decade=2010-2019",
-      queries: [
-        { term: "yeh jawaani hai deewani", languageHint: "hindi" },
-        { term: "aashiqui 2", languageHint: "hindi" },
-        { term: "calvin harris", languageHint: "english" },
-      ],
-      country: "IN",
-      yearRange: [2010, 2019],
-    },
-    {
-      id: "2000s",
-      title: "2000s Hits",
-      subtitle: "2000–2009 KK, Atif Aslam, Shaan & Y2K dance staples",
-      badge: "2000–2009",
-      href: "/discover?decade=2000-2009",
-      queries: [
-        { term: "kal ho naa ho", languageHint: "hindi" },
-        { term: "jab we met", languageHint: "hindi" },
-        { term: "dil chahta hai", languageHint: "hindi" },
-        { term: "om shanti om", languageHint: "hindi" },
-      ],
-      country: "IN",
-      yearRange: [2000, 2009],
-    },
-    {
-      id: "90s",
-      title: "90s Nostalgia & Retro Classics",
-      subtitle: "Authentic 1990–1999 Bollywood cassettes, Indipop & Rahman",
-      badge: "1990–1999",
-      href: "/discover?decade=1990-1999",
-      queries: [
-        { term: "kumar sanu", languageHint: "hindi" },
-        { term: "dilwale dulhania le jayenge", languageHint: "hindi" },
-        { term: "udit narayan", languageHint: "hindi" },
-      ],
-      country: "IN",
-      yearRange: [1990, 1999],
-    },
-    {
-      id: "golden-cinema",
-      title: "Golden Cinema Classics (1930s–1980s)",
-      subtitle: "Authentic 1930s–1989 gems from K.L. Saigal, Mukesh, Rafi, Kishore & R.D. Burman",
-      badge: "1930s–1989",
-      href: "/discover?decade=1930-1959",
-      queries: [
-        { term: "kl saigal", languageHint: "hindi" },
-        { term: "mohammed rafi", languageHint: "hindi" },
-        { term: "kishore kumar", languageHint: "hindi" },
-      ],
-      country: "IN",
-      yearRange: [1930, 1989],
-    },
-    {
-      id: "punjabi-party",
-      title: "Punjabi Party Collection",
-      subtitle: "Verified Punjabi bangers & bhangra drops",
-      badge: "PUNJABI",
-      href: "/discover?language=punjabi",
-      queries: [
-        { term: "diljit dosanjh punjabi", languageHint: "punjabi" },
-        { term: "sidhu moose wala", languageHint: "punjabi" },
-      ],
-      country: "IN",
-      requireLanguage: "punjabi",
-    },
-    {
-      id: "marathi-hits",
-      title: "Marathi Hits & Classics",
-      subtitle: "Gulabi Sadi, Sairat, Natarang, Ajay-Atul & Marathi favorites",
-      badge: "MARATHI",
-      href: "/discover?language=marathi",
-      queries: [
-        { term: "sanju rathod gulabi sadi", languageHint: "marathi" },
-        { term: "sairat zingaat marathi", languageHint: "marathi" },
-      ],
-      country: "IN",
-      requireLanguage: "marathi",
-    },
-  ];
-
-  // Fetch regional tracks per language so "Regional Cinema & Folk" contains genuine tracks
-  const regionalSpecs: Array<{ lang: LanguageSlug; label: string; query: string }> = [
-    { lang: "marathi", label: "Marathi", query: "ajay atul marathi" },
-    { lang: "tamil", label: "Tamil", query: "tamil" },
-    { lang: "telugu", label: "Telugu", query: "telugu" },
-    { lang: "gujarati", label: "Gujarati", query: "kirtidan gadhvi gujarati" },
-    { lang: "bhojpuri", label: "Bhojpuri", query: "pawan singh bhojpuri" },
-    { lang: "haryanvi", label: "Haryanvi", query: "sapna choudhary haryanvi" },
-    { lang: "bengali", label: "Bengali", query: "mon majhi re" },
-    { lang: "odia", label: "Odia", query: "humane sagar odia" },
-    { lang: "assamese", label: "Assamese", query: "zubeen garg assamese" },
-  ];
-
-  async function runBatched<T>(tasks: Array<() => Promise<T>>, batchSize = 6): Promise<T[]> {
-    const out: T[] = [];
-    for (let i = 0; i < tasks.length; i += batchSize) {
-      const slice = tasks.slice(i, i + batchSize).map((fn) => fn());
-      out.push(...(await Promise.all(slice)));
-    }
-    return out;
-  }
-
-  const rawItunesBatches = await runBatched(
-    specs.map((spec) => async () => {
-      const results = await Promise.all(
-        spec.queries.map((q) =>
-          searchItunesTracks(q.term, {
-            country: spec.country,
-            limit: 8,
-            languageHint: q.languageHint,
-          })
-        )
-      );
-      return { spec, tracks: results.flat() };
-    }),
-    3
-  );
-
-  const regionalBatches = await runBatched(
-    regionalSpecs.map((rs) => async () => ({
-      ...rs,
-      tracks: await searchItunesTracks(rs.query, {
-        country: "IN",
-        limit: 4,
-        languageHint: rs.lang,
-      }),
-    })),
-    5
-  );
-
-  const audiusTrending = await getTrendingAudiusTracks(12);
-
-  // Global dedupe across ALL homepage sections so zero songs repeat across rows
-  const globalSeenKeys = new Set<string>();
-  const globalSeenTitles = new Set<string>();
-
-  const sections: HomeSection[] = rawItunesBatches.map(({ spec, tracks: candidateTracks }) => {
-    let filtered = candidateTracks.filter((t) => Boolean(t.artworkUrl));
-    if (spec.yearRange) {
-      const [minY, maxY] = spec.yearRange;
-      filtered = filtered.filter((t) => t.releaseYear >= minY && t.releaseYear <= maxY);
-    }
-    if (spec.requireLanguage) {
-      filtered = filtered.filter((t) => t.language === spec.requireLanguage);
-    }
-    const deduped = dedupeTracksGlobal(filtered, globalSeenKeys, globalSeenTitles).slice(0, 12);
-    void db.cacheTracks(deduped);
-    return {
-      id: spec.id,
-      title: spec.title,
-      subtitle: spec.subtitle,
-      badge: spec.badge,
-      href: spec.href,
-      tracks: deduped,
-    };
-  });
-
-  // Build All-India Regional Cinema & Folk with verified representation + accurate dynamic subtitle
-  const regionalPicked: Track[] = [];
-  const presentLabels: string[] = [];
-  for (const rb of regionalBatches) {
-    const matched = dedupeTracksGlobal(
-      rb.tracks.filter((t) => Boolean(t.artworkUrl) && t.language === rb.lang),
-      globalSeenKeys,
-      globalSeenTitles
-    ).slice(0, 2);
-    if (matched.length > 0) {
-      regionalPicked.push(...matched);
-      presentLabels.push(rb.label);
-    }
-  }
-  if (regionalPicked.length > 0) {
-    void db.cacheTracks(regionalPicked);
-    sections.push({
+      slug: "editorial-india-languages",
       id: "india-regional",
       title: "Regional Cinema & Folk",
-      subtitle: presentLabels.join(", "),
-      badge: "REGIONAL",
+      subtitle: "Verified songs across Indian languages",
+      badge: "INDIA",
       href: "/discover?language=marathi",
-      tracks: regionalPicked,
-    });
-  }
+    },
+  ];
 
-  const dedupedAudius = dedupeTracksGlobal(audiusTrending, globalSeenKeys, globalSeenTitles);
-  if (dedupedAudius.length > 0) {
+  const globalSeenKeys = new Set<string>();
+  const globalSeenTitles = new Set<string>();
+  const sections: HomeSection[] = [];
+
+  for (const spec of collectionSpecs) {
+    const res = await catalogStore.getCollectionTracks(spec.slug, false);
+    const deduped = dedupeTracksGlobal(res.tracks, globalSeenKeys, globalSeenTitles).slice(0, 8);
+    // Strict minimum rule: never render homepage sections with fewer than 8 valid tracks
+    if (deduped.length < 8) continue;
     sections.push({
-      id: "full-length-open",
-      title: "Full-Length Independent Streams",
-      subtitle: "Complete open-license tracks via Audius protocol",
-      badge: "FULL TRACK",
-      href: "/discover?fullOnly=1",
-      tracks: dedupedAudius,
+      id: spec.id,
+      title: res.collection?.title || spec.title,
+      subtitle: res.collection?.subtitle || spec.subtitle,
+      badge: res.collection?.badge || spec.badge,
+      href: spec.href,
+      tracks: deduped,
     });
   }
 
-  cachedHome = {
-    sections,
-    expiresAt: Date.now() + 1000 * 60 * 15,
-  };
   return sections;
 }
 
@@ -484,8 +396,24 @@ export async function generatePartyQueue(input: {
   atmospherePrompt?: string;
   language?: LanguageSlug | "";
   decade?: DecadeSlug | "";
+  fullOnly?: boolean;
   limit?: number;
 }): Promise<Track[]> {
+  // 1. Prefer verified owned catalog tracks matching mood/language/decade
+  const owned = await catalogStore.queryVerifiedTracks({
+    mood: input.atmospherePrompt ? undefined : input.mood,
+    language: input.language,
+    decade: input.decade,
+    fullOnly: input.fullOnly,
+    limit: Math.max(input.limit || 15, 18),
+  });
+
+  if (owned.length >= Math.min(input.limit || 12, 10)) {
+    const head = owned.slice(0, 4);
+    const rest = owned.slice(4).sort(() => Math.random() - 0.5);
+    return [...head, ...rest].slice(0, input.limit || 15);
+  }
+
   const moodMeta = PARTY_MOODS.find((m) => m.slug === input.mood) || PARTY_MOODS[0];
   const promptText = (input.atmospherePrompt || "").trim();
   const queries = [...moodMeta.searchSeeds];
@@ -508,18 +436,46 @@ export async function generatePartyQueue(input: {
     )
   );
 
-  let tracks = dedupeTracks(batches.flat()).filter((t) => Boolean(t.previewUrl));
+  const normalizedLive = batches
+    .flat()
+    .map((r) => normalizeTrackToCatalog(r, { queryLanguageHint: input.language || undefined }))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x && !x.track.hidden))
+    .map((x) => catalogRecordToTrack(x.track));
+
+  let tracks = dedupeTracks([...owned, ...normalizedLive]).filter((t) => Boolean(t.previewUrl));
   if (tracks.length < 8) {
-    tracks = dedupeTracks(batches.flat());
+    tracks = dedupeTracks([...owned, ...normalizedLive]);
+  }
+
+  if (input.language) {
+    const langFiltered = tracks.filter((t) => t.language === input.language);
+    if (langFiltered.length > 0) tracks = langFiltered;
   }
 
   if (input.decade) {
     const dec = DECADES.find((d) => d.slug === input.decade);
     if (dec) {
-      const filtered = tracks.filter(
+      let filtered = tracks.filter(
         (t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear
       );
-      if (filtered.length >= 6) tracks = filtered;
+      if (filtered.length < 6) {
+        const extraDecade = await Promise.all(
+          dec.searchSeeds.slice(0, 2).map((s) =>
+            searchItunesTracks(s, {
+              country: input.language === "english" ? "US" : "IN",
+              limit: 12,
+              languageHint: input.language || undefined,
+            })
+          )
+        );
+        filtered = dedupeTracks([
+          ...filtered,
+          ...extraDecade
+            .flat()
+            .filter((t) => t.releaseYear >= dec.startYear && t.releaseYear <= dec.endYear),
+        ]);
+      }
+      tracks = filtered;
     }
   }
 

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db/repository";
 import { getDecadeFromYear, inferGenre, inferLanguage } from "@/lib/music/taxonomy";
+import { cleanMetadataText } from "@/lib/music/metadataUtils";
 import type { LanguageSlug, Track } from "@/types/music";
 
 interface AudiusUser {
@@ -26,10 +27,26 @@ interface AudiusTrack {
 
 function mapAudiusTrack(item: AudiusTrack, languageHint?: LanguageSlug): Track | null {
   if (!item.id || !item.title || !item.user?.name) return null;
+  let title = cleanMetadataText(item.title);
+  const artistName = cleanMetadataText(item.user.name);
+  // Strip redundant "Artist - Title" prefix common on indie Audius uploads
+  const dashIdx = title.indexOf(" - ");
+  if (dashIdx > 0) {
+    const maybePrefix = title.slice(0, dashIdx).trim().toLowerCase();
+    if (
+      maybePrefix === artistName.toLowerCase() ||
+      artistName.toLowerCase().includes(maybePrefix) ||
+      maybePrefix.includes(artistName.toLowerCase())
+    ) {
+      title = title.slice(dashIdx + 3).trim() || title;
+    }
+  }
+
   const releaseDate = item.release_date || "2024-01-01T00:00:00Z";
   const parsedYear = new Date(releaseDate).getUTCFullYear();
   const releaseYear = Number.isFinite(parsedYear) && parsedYear >= 1930 ? parsedYear : 2024;
   const durationSec = item.duration || 180;
+  if (durationSec < 25) return null;
   const durationMs = durationSec * 1000;
   const artwork =
     item.artwork?.["480x480"] ||
@@ -41,9 +58,9 @@ function mapAudiusTrack(item: AudiusTrack, languageHint?: LanguageSlug): Track |
     id: `audius-${item.id}`,
     externalId: item.id,
     provider: "audius",
-    title: item.title,
+    title,
     artistId: `audius-artist-${item.user.id}`,
-    artistName: item.user.name,
+    artistName,
     albumId: `audius-track-${item.id}`,
     albumTitle: item.genre ? `${item.genre} • Open Release` : "Audius Full Release",
     artworkUrl: artwork,
@@ -58,9 +75,9 @@ function mapAudiusTrack(item: AudiusTrack, languageHint?: LanguageSlug): Track |
     releaseDate,
     releaseYear,
     decade: getDecadeFromYear(releaseYear),
-    language: languageHint || inferLanguage(`${item.title} ${item.genre || ""}`, "english"),
+    language: languageHint || inferLanguage(`${title} ${item.genre || ""}`, "english", artistName),
     genre: inferGenre(item.genre || "", item.mood || ""),
-    moodTags: [item.genre || "indie", item.mood || "full-track"].filter(Boolean),
+    moodTags: Array.from(new Set([item.genre || "indie", item.mood || "full-track"].filter(Boolean))),
     hookStartSec: Math.min(Math.max(25, Math.floor(durationSec * 0.3)), 75),
     energyScore: 0.78,
   };

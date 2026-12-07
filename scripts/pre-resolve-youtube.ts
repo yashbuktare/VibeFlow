@@ -1,0 +1,99 @@
+import fs from "fs";
+import path from "path";
+
+const envPath = path.join(process.cwd(), ".env.local");
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const idx = line.indexOf("=");
+    if (idx > 0 && !line.trim().startsWith("#")) {
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if (!(k in process.env)) process.env[k] = v;
+    }
+  }
+}
+
+async function main() {
+  const { catalogStore } = await import("../src/lib/catalog/store");
+  const { resolveYouTubeVideoId } = await import("../src/lib/music/youtube");
+  const { getYoutubeQuotaStatus } = await import("../src/lib/catalog/quota");
+  const { PARTY_MOODS } = await import("../src/lib/music/taxonomy");
+  type Track = import("../src/types/music").Track;
+
+  const targetSlugs = [
+    "editorial-hero-spotlight",
+    "editorial-trending",
+    "editorial-india-languages",
+    "editorial-marathi-classics",
+    ...PARTY_MOODS.map((m) => `mood-${m.slug}`),
+  ];
+
+  const queue: Track[] = [];
+  const seen = new Set<string>();
+
+  for (const slug of targetSlugs) {
+    const res = await catalogStore.getCollectionTracks(slug, false);
+    for (const t of res.tracks) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        queue.push(t);
+      }
+    }
+  }
+
+  // Also add top 200 verified tracks by popularity
+  const top200 = await catalogStore.queryVerifiedTracks({ limit: 200 });
+  for (const t of top200) {
+    if (!seen.has(t.id)) {
+      seen.add(t.id);
+      queue.push(t);
+    }
+  }
+
+  console.log(`Pre-resolving YouTube IDs for ${queue.length} target tracks (stopping at 80% daily quota)...`);
+  let resolvedCount = 0;
+  let quotaStopped = false;
+
+  for (const track of queue) {
+    const status = await getYoutubeQuotaStatus();
+    if (status.unitsUsed >= status.dailyLimit * 0.8) {
+      console.log(
+        `Stopping pre-resolution cleanly at 80% daily budget (${status.unitsUsed}/${status.dailyLimit}).`
+      );
+      quotaStopped = true;
+      break;
+    }
+
+    if (track.playbackType !== "preview_only" || track.youtubeVideoId) {
+      continue;
+    }
+
+    const res = await resolveYouTubeVideoId(track.title, track.artistName, {
+      trackId: track.id,
+      durationMs: track.durationMs,
+      maxQuotaRatio: 0.8,
+      writeSeed: true,
+    });
+
+    if (res.quotaExceeded) {
+      console.log("YouTube quota exhausted — halting pre-resolution cleanly.");
+      quotaStopped = true;
+      break;
+    }
+
+    if (res.videoId) {
+      resolvedCount += 1;
+      console.log(`  Resolved [${track.title}] -> ${res.videoId}`);
+    }
+  }
+
+  const finalStatus = await getYoutubeQuotaStatus();
+  console.log("Pre-resolve summary:", {
+    newlyResolved: resolvedCount,
+    quotaUsed: finalStatus.unitsUsed,
+    dailyLimit: finalStatus.dailyLimit,
+    stoppedAtBudgetOrLimit: quotaStopped,
+  });
+}
+
+void main();

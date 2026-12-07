@@ -59,7 +59,7 @@ export function EraTimeMachine({
       await Promise.resolve();
       if (!cancelled) setLoading(true);
       try {
-        const res = await fetch(`/api/music/search?decade=${encodeURIComponent(activeDecade)}&limit=8`);
+        const res = await fetch(`/api/music/search?decade=${encodeURIComponent(activeDecade)}&limit=6`);
         const data = res.ok ? await res.json() : null;
         if (!cancelled) setEraTracks(data?.tracks || []);
       } finally {
@@ -110,58 +110,53 @@ export function EraTimeMachine({
         </div>
       </div>
 
-      {/* Horizontal 1930 -> 2026 Scrubber */}
-      <div className="space-y-3">
-        <input
-          type="range"
-          min={0}
-          max={DECADES.length - 1}
-          step={1}
-          value={activeIdx >= 0 ? activeIdx : DECADES.length - 1}
-          onChange={(e) => {
-            const dec = DECADES[Number(e.target.value)];
-            if (dec) applyEra(dec.slug);
-          }}
-          aria-label="Era Time Machine 1930 to 2026 Scrubber"
-          className="w-full h-2 accent-[#ff6b2b] cursor-pointer"
-        />
+      {/* Single Draggable 1930 -> 2026 Scrubber (with era labels underneath) */}
+      <div className="space-y-2">
+        <div className="flex items-center min-h-[44px]">
+          <input
+            type="range"
+            min={0}
+            max={DECADES.length - 1}
+            step={1}
+            value={activeIdx >= 0 ? activeIdx : DECADES.length - 1}
+            onChange={(e) => {
+              const dec = DECADES[Number(e.target.value)];
+              if (dec) applyEra(dec.slug);
+            }}
+            aria-label="Era Time Machine 1930 to 2026 Scrubber"
+            className="w-full h-2.5 accent-[#ff6b2b] cursor-pointer"
+          />
+        </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+        <div className="grid grid-cols-8 gap-1 text-center select-none" aria-hidden="true">
           {DECADES.map((dec) => {
             const active = activeDecade === dec.slug;
             return (
-              <button
-                type="button"
+              <div
                 key={dec.slug}
-                onClick={() => applyEra(active ? "" : dec.slug)}
-                className={`px-2 py-2 rounded-xl text-center border transition ${
-                  active
-                    ? "bg-[#ff6b2b] text-black border-[#ff6b2b] font-black shadow-md shadow-orange-600/30"
-                    : "bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/10"
+                className={`text-[10px] sm:text-xs font-mono transition ${
+                  active ? "text-[#ff6b2b] font-black" : "text-zinc-400"
                 }`}
               >
-                <span className="block text-[10px] font-mono">{dec.label.split(" ")[0]}s</span>
-                <span className="block text-[10px] truncate mt-0.5 opacity-80">
-                  {dec.shortLabel.split(" ")[0]}
-                </span>
-              </button>
+                {dec.label.split(" ")[0]}s
+              </div>
             );
           })}
         </div>
       </div>
 
-      {/* Live Era Tracks Strip */}
+      {/* Compact 6-Track Live Era List */}
       {showTracks && activeDecade && (
         <div className="space-y-3 pt-2 border-t border-amber-500/15">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Top {activeMeta.label} Picks
+              Top {activeMeta.label} Picks (6)
             </p>
             {eraTracks.length > 0 && (
               <button
                 type="button"
                 onClick={() => playTrack(eraTracks[0], eraTracks, `era:${activeDecade}`)}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#ff6b2b] hover:underline"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-bold text-[#ff6b2b] hover:underline"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Play Era Radio
@@ -170,24 +165,24 @@ export function EraTimeMachine({
           </div>
 
           {loading ? (
-            <div className="flex gap-3 overflow-hidden">
-              {Array.from({ length: 4 }).map((_, idx) => (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="w-40 h-52 rounded-2xl bg-white/5 animate-pulse shrink-0"
+                  className="h-16 rounded-xl bg-white/5 animate-pulse"
                 />
               ))}
             </div>
           ) : (
-            <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x">
-              {eraTracks.map((track) => (
-                <div key={`era-${track.id}`} className="w-40 sm:w-44 shrink-0 snap-start">
-                  <TrackCard
-                    track={track}
-                    queueContext={eraTracks}
-                    sourceContext={`era:${activeDecade}`}
-                  />
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {eraTracks.slice(0, 6).map((track) => (
+                <TrackCard
+                  key={`era-${track.id}`}
+                  track={track}
+                  queueContext={eraTracks}
+                  sourceContext={`era:${activeDecade}`}
+                  compact
+                />
               ))}
             </div>
           )}

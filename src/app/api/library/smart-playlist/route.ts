@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
         title: parsed.data.title || `${moodMeta.name} Mix`,
         description:
           parsed.data.atmospherePrompt ||
-          `Smart-generated ${moodMeta.name} set (${parsed.data.decade || "1990–2026"})`,
+          `Smart-generated ${moodMeta.name} set (${parsed.data.decade || "1930–2026"})`,
         category: "smart",
         mood: moodMeta.slug,
         tracks,

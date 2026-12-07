@@ -1,6 +1,8 @@
 import { ImageResponse } from "next/og";
 import { NextRequest } from "next/server";
 import { db } from "@/lib/db/repository";
+import { PARTY_MOODS } from "@/lib/music/taxonomy";
+import { env } from "@/lib/env";
 
 export async function GET(
   _req: NextRequest,
@@ -11,8 +13,10 @@ export async function GET(
 
   const roomCode = (party?.code || code).toUpperCase();
   const hostName = party?.hostName || "DJ Host";
-  const roomTitle = party?.title || "House Party";
-  const subtitle = `${hostName}'s ${roomTitle} — tap to join & vote`;
+  const moodMeta = PARTY_MOODS.find((m) => m.slug === (party?.occasion || party?.mood));
+  const occasionLabel = moodMeta?.name || party?.title || "House Party";
+  const subtitle = `${hostName}'s ${occasionLabel} Room — tap to join`;
+  const displayHost = env.appUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
   return new ImageResponse(
     (
@@ -96,7 +100,7 @@ export async function GET(
           }}
         >
           <span>No app install • No guest login required</span>
-          <span>vibe-flow-kappa.vercel.app</span>
+          <span>{displayHost}</span>
         </div>
       </div>
     ),

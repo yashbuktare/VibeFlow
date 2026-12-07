@@ -76,17 +76,32 @@ export type PartyMoodSlug =
   | "holi-party"
   | "ipl-match-night"
   | "new-year-eve"
-  | "wedding-sangeet";
+  | "wedding-sangeet"
+  | "lohri-night"
+  | "hostel-night";
 
 export type ProviderType = "itunes" | "youtube" | "spotify" | "audius" | "local";
+
+export type CatalogPlaybackType = "youtube_full" | "audius_full" | "preview_only";
+export type CatalogArtistRole = "primary" | "featured" | "composer" | "music_director";
+export type CatalogCollectionType = "era" | "language" | "mood" | "editorial";
+
+export interface TrackArtistRef {
+  id: string;
+  name: string;
+  role: CatalogArtistRole;
+}
 
 export interface Track {
   id: string;
   externalId: string;
   provider: ProviderType;
   title: string;
+  normalizedTitle?: string;
   artistId: string;
+  primaryArtistId?: string;
   artistName: string;
+  artists?: TrackArtistRef[];
   albumId: string;
   albumTitle: string;
   artworkUrl: string;
@@ -96,14 +111,20 @@ export interface Track {
   externalUrl: string;
   durationMs: number;
   isFullTrack?: boolean;
+  playbackType?: CatalogPlaybackType;
   releaseDate: string;
   releaseYear: number;
+  originalYear?: number;
   decade: DecadeSlug;
   language: LanguageSlug;
+  languageSource?: string;
+  languageConfidence?: number;
   genre: GenreSlug;
   moodTags: string[];
   hookStartSec: number;
   energyScore?: number;
+  verified?: boolean;
+  hidden?: boolean;
 }
 
 export interface ArtistSummary {

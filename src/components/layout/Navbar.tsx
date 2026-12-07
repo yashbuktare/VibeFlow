@@ -31,13 +31,16 @@ export function Navbar() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("vibeflow_theme") === "light" ? "light" : "dark";
-      setTheme(saved);
-      document.documentElement.dataset.theme = saved;
-    } catch {
-      // ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        const saved = localStorage.getItem("vibeflow_theme") === "light" ? "light" : "dark";
+        setTheme(saved);
+        document.documentElement.dataset.theme = saved;
+      } catch {
+        // ignore
+      }
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   const toggleTheme = () => {
@@ -77,7 +80,7 @@ export function Navbar() {
         {/* Brand */}
         <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff6b2b] to-amber-500 flex items-center justify-center shadow-lg shadow-orange-600/30 group-hover:scale-105 transition">
-            <Disc3 className="w-5 h-5 text-black animate-[spin_8s_linear_infinite]" />
+            <Disc3 className="w-5 h-5 text-black motion-safe:animate-[spin_8s_linear_infinite]" />
           </div>
           <div>
             <span className="text-lg font-black tracking-tight bg-gradient-to-r from-amber-100 via-orange-300 to-[#ff6b2b] bg-clip-text text-transparent">
@@ -206,7 +209,7 @@ export function Navbar() {
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white/5 text-sm text-zinc-200"
                 >
-                  <Icon className="w-4 h-4 text-purple-400" />
+                  <Icon className="w-4 h-4 text-[#ff6b2b]" />
                   {item.label}
                 </Link>
               );
@@ -246,9 +249,9 @@ export function Navbar() {
                 <Link
                   href="/auth"
                   onClick={() => setMobileOpen(false)}
-                  className="flex-1 text-center py-2.5 rounded-full bg-[#1ED760] text-sm font-extrabold text-black"
+                  className="flex-1 text-center py-2.5 rounded-full bg-[#ff6b2b] text-sm font-extrabold text-black"
                 >
-                  Log In / Sign Up
+                  Host Sign In
                 </Link>
               </div>
             )}

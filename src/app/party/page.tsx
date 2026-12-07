@@ -48,12 +48,14 @@ function PartyHubContent() {
   const [templates, setTemplates] = useState<SavedRoomTemplate[]>([]);
 
   useEffect(() => {
-    setTemplates(listRoomTemplates());
+    const t = setTimeout(() => setTemplates(listRoomTemplates()), 0);
+    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {
     if (user?.fullName && !hostName) {
-      setHostName(user.fullName);
+      const t = setTimeout(() => setHostName(user.fullName), 0);
+      return () => clearTimeout(t);
     }
   }, [user, hostName]);
 
@@ -202,7 +204,7 @@ function PartyHubContent() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
-                className="w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-sm text-white focus:border-purple-500 focus:outline-none"
+                className="w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
               />
             </div>
 
@@ -215,14 +217,14 @@ function PartyHubContent() {
                 value={hostName}
                 onChange={(e) => setHostName(e.target.value)}
                 placeholder="Your name"
-                className="w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-sm text-white focus:border-purple-500 focus:outline-none"
+                className="w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
               />
             </div>
           </div>
 
           <div className="space-y-2">
             <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-              <Wand2 className="w-3.5 h-3.5 text-purple-400" />
+              <Wand2 className="w-3.5 h-3.5 text-[#ff6b2b]" />
               Describe the Atmosphere (Optional AI Queue Steering)
             </label>
             <input
@@ -230,7 +232,7 @@ function PartyHubContent() {
               value={atmospherePrompt}
               onChange={(e) => setAtmospherePrompt(e.target.value)}
               placeholder="e.g., Rooftop Delhi party with 2000s Bollywood + Diljit + AP Dhillon"
-              className="w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-purple-500 focus:outline-none"
+              className="w-full rounded-xl bg-white/5 border border-white/10 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-[#ff6b2b] focus:outline-none"
             />
           </div>
 
@@ -243,7 +245,7 @@ function PartyHubContent() {
               <select
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
-                className="w-full rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-3 text-sm text-white focus:border-purple-500 focus:outline-none"
+                className="w-full rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-3 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
               >
                 <option value="">All Languages (Mix)</option>
                 {LANGUAGES.map((l) => (
@@ -261,7 +263,7 @@ function PartyHubContent() {
               <select
                 value={decade}
                 onChange={(e) => setDecade(e.target.value)}
-                className="w-full rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-3 text-sm text-white focus:border-purple-500 focus:outline-none"
+                className="w-full rounded-xl bg-[#0e0e18] border border-white/10 px-3 py-3 text-sm text-white focus:border-[#ff6b2b] focus:outline-none"
               >
                 <option value="">1930 – 2026 (All Cinema Eras)</option>
                 {DECADES.map((d) => (

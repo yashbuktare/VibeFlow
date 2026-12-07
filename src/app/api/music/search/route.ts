@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { searchCatalog } from "@/lib/music/catalog";
-import { LANGUAGES } from "@/lib/music/taxonomy";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
-import type { DecadeSlug, GenreSlug, LanguageSlug } from "@/types/music";
+import { LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { checkRateLimitAsync, getClientIp } from "@/lib/security/rate-limit";
+import type { DecadeSlug, GenreSlug, LanguageSlug, PartyMoodSlug } from "@/types/music";
 
 const VALID_LANGUAGE_SLUGS = LANGUAGES.map((l) => l.slug);
+const VALID_MOOD_SLUGS = PARTY_MOODS.map((m) => m.slug);
 
 const querySchema = z.object({
   q: z.string().max(120).optional(),
@@ -46,6 +47,10 @@ const querySchema = z.object({
       "",
     ])
     .optional(),
+  mood: z
+    .string()
+    .refine((val) => val === "" || VALID_MOOD_SLUGS.includes(val as PartyMoodSlug))
+    .optional(),
   year: z.string().optional(),
   limit: z.string().optional(),
   offset: z.string().optional(),
@@ -54,7 +59,7 @@ const querySchema = z.object({
 
 export async function GET(req: NextRequest) {
   const ip = getClientIp(req);
-  const rate = checkRateLimit(`search:${ip}`, 90, 60_000);
+  const rate = await checkRateLimitAsync(`search:${ip}`, 90, 60_000);
   if (!rate.allowed) {
     return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
   }
@@ -65,6 +70,7 @@ export async function GET(req: NextRequest) {
     decade: sp.get("decade") || "",
     language: sp.get("language") || "",
     genre: sp.get("genre") || "",
+    mood: sp.get("mood") || "",
     year: sp.get("year") || undefined,
     limit: sp.get("limit") || undefined,
     offset: sp.get("offset") || undefined,
@@ -84,6 +90,7 @@ export async function GET(req: NextRequest) {
     decade: (parsed.data.decade || "") as DecadeSlug | "",
     language: (parsed.data.language || "") as LanguageSlug | "",
     genre: (parsed.data.genre || "") as GenreSlug | "",
+    mood: (parsed.data.mood || "") as PartyMoodSlug | "",
     year: Number.isFinite(yearNum) ? yearNum : null,
     limit: Number.isFinite(limitNum) ? limitNum : 24,
     offset: Number.isFinite(offsetNum) ? offsetNum : 0,

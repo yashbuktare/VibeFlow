@@ -1,71 +1,9 @@
 "use client";
 
+import { computePartyRecap, type PartyRecapStats } from "@/lib/party/partyEngine";
 import type { PartySession } from "@/types/music";
 
-export interface PartyRecapStats {
-  topSong: string;
-  topSongVotes: number;
-  mostSkippedSong: string;
-  mvpGuest: string;
-  mostPlayedEra: string;
-  totalVotes: number;
-  guestCount: number;
-}
-
-export function computePartyRecap(party: PartySession): PartyRecapStats {
-  const candidates = [
-    ...(party.currentTrack
-      ? [{ title: party.currentTrack.title, artist: party.currentTrack.artistName, votes: 1, decade: party.currentTrack.decade, addedBy: party.hostName }]
-      : []),
-    ...(party.playedTracks || []).map((pt) => ({
-      title: pt.track.title,
-      artist: pt.track.artistName,
-      votes: pt.votes,
-      decade: pt.track.decade,
-      addedBy: pt.addedByName,
-    })),
-    ...party.queue.map((q) => ({
-      title: q.track.title,
-      artist: q.track.artistName,
-      votes: q.votesCount,
-      decade: q.track.decade,
-      addedBy: q.addedByName,
-    })),
-  ];
-
-  const top = [...candidates].sort((a, b) => b.votes - a.votes)[0];
-
-  const guestPoints = new Map<string, number>();
-  const eraCounts = new Map<string, number>();
-  let totalVotes = 0;
-
-  for (const c of candidates) {
-    totalVotes += Math.max(0, c.votes);
-    if (c.addedBy) {
-      guestPoints.set(c.addedBy, (guestPoints.get(c.addedBy) || 0) + Math.max(1, c.votes));
-    }
-    if (c.decade) {
-      eraCounts.set(c.decade, (eraCounts.get(c.decade) || 0) + 1);
-    }
-  }
-
-  const mvpGuest =
-    [...guestPoints.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || party.hostName || "DJ Crowd";
-  const mostPlayedEra =
-    [...eraCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "2020-2026";
-
-  return {
-    topSong: top ? `${top.title} — ${top.artist}` : "No tracks played yet",
-    topSongVotes: top?.votes || 0,
-    mostSkippedSong: party.mostSkippedTrack
-      ? `${party.mostSkippedTrack.title} — ${party.mostSkippedTrack.artistName}`
-      : "Zero skips (Crowd loved all!)",
-    mvpGuest,
-    mostPlayedEra,
-    totalVotes,
-    guestCount: Math.max(1, party.participants.length),
-  };
-}
+export { computePartyRecap, type PartyRecapStats };
 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number) {
   const words = text.split(" ");
@@ -154,12 +92,14 @@ export async function exportPartyRecapStory(party: PartySession): Promise<Blob |
   }
 
   // Viral Footer
+  const hostLabel =
+    (typeof window !== "undefined" ? window.location.host : "") || "vibeflow.party";
   ctx.fillStyle = "#fbbf24";
   ctx.font = "800 34px sans-serif";
   ctx.fillText("Aux ki ladai khatam. Scan, add, vote, party.", 104, 1790);
   ctx.fillStyle = "#d4d4d8";
   ctx.font = "600 28px monospace";
-  ctx.fillText("vibe-flow-kappa.vercel.app", 104, 1840);
+  ctx.fillText(hostLabel, 104, 1840);
 
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob((b) => resolve(b), "image/png")

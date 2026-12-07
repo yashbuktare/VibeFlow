@@ -70,7 +70,13 @@ export type PartyMoodSlug =
   | "chill-evening"
   | "romantic-evening"
   | "workout-session"
-  | "retro-night";
+  | "retro-night"
+  | "navratri-garba"
+  | "diwali-night"
+  | "holi-party"
+  | "ipl-match-night"
+  | "new-year-eve"
+  | "wedding-sangeet";
 
 export type ProviderType = "itunes" | "youtube" | "spotify" | "audius" | "local";
 
@@ -189,6 +195,9 @@ export interface PartyQueueItem {
   position: number;
   createdAt: string;
   voters: string[];
+  dedication?: string;
+  skipVoters?: string[];
+  skipVotes?: number;
 }
 
 export interface PartyParticipant {
@@ -230,6 +239,15 @@ export interface PartySession {
   queue: PartyQueueItem[];
   participants: PartyParticipant[];
   reactions?: PartyReaction[];
+  antakshariMode?: boolean;
+  antakshariLetter?: string;
+  antakshariTurnName?: string;
+  antakshariTurnStartedAt?: string;
+  antakshariScores?: Record<string, number>;
+  hostMusicProvider?: "youtube" | "spotify" | "apple" | "preview";
+  mostSkippedTrack?: Track | null;
+  mostSkippedCount?: number;
+  playedTracks?: Array<{ track: Track; votes: number; addedByName: string }>;
   createdAt: string;
   updatedAt: string;
 }

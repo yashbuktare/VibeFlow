@@ -14,12 +14,14 @@ import {
   Radio,
   Sparkles,
   ThumbsUp,
+  Ticket,
   Users,
 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 import { TrackCard } from "@/components/player/TrackCard";
+import { triggerFeedback } from "@/lib/audio/feedback";
 import { DECADES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import type { HomeSection } from "@/lib/music/catalog";
 import type { ListeningHistoryEntry, Track } from "@/types/music";
@@ -66,7 +68,7 @@ function LazyHomeRow({
         {Array.from({ length: skeletonCount }).map((_, idx) => (
           <div
             key={idx}
-            className="w-44 sm:w-48 h-64 shrink-0 rounded-2xl bg-white/[0.04] border border-white/[0.06] animate-pulse"
+            className="w-44 sm:w-48 h-64 shrink-0 rounded-2xl bg-white/[0.04] border border-amber-500/10 animate-pulse"
           />
         ))}
       </div>
@@ -76,7 +78,7 @@ function LazyHomeRow({
 
 const PREVIEW_VOTERS = [
   { name: "Aarav", emoji: "🔥" },
-  { name: "Diya", emoji: "💜" },
+  { name: "Diya", emoji: "🧡" },
   { name: "Rohan", emoji: "🎉" },
   { name: "Meera", emoji: "💃" },
 ];
@@ -92,10 +94,11 @@ export function HomeClient({ initialSections }: HomeClientProps) {
   const [startingRoom, setStartingRoom] = useState(false);
   const [langTab, setLangTab] = useState<"india" | "world">("india");
   const [qrUrl, setQrUrl] = useState<string>("");
+  const mountTimeRef = useRef<number>(Date.now());
 
-  // Realistic animated live-preview votes
   const [previewVotes, setPreviewVotes] = useState<[number, number, number]>([14, 9, 6]);
   const [lastVoterIdx, setLastVoterIdx] = useState(0);
+  const [votePulse, setVotePulse] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -106,6 +109,8 @@ export function HomeClient({ initialSections }: HomeClientProps) {
         return next;
       });
       setLastVoterIdx((i) => (i + 1) % PREVIEW_VOTERS.length);
+      setVotePulse(true);
+      setTimeout(() => setVotePulse(false), 550);
     }, 2400);
     return () => clearInterval(timer);
   }, []);
@@ -135,7 +140,9 @@ export function HomeClient({ initialSections }: HomeClientProps) {
   }, [user]);
 
   const handleStartRoom = async () => {
+    triggerFeedback("join");
     setStartingRoom(true);
+    const startMs = Date.now();
     try {
       const res = await fetch("/api/party", {
         method: "POST",
@@ -145,6 +152,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           mood: "house-party",
           atmospherePrompt: "High-energy Bollywood, Punjabi & Desi party favorites",
           playbackMode: "hook_drop",
+          timeToFirstRoomMs: Math.max(400, startMs - mountTimeRef.current),
         }),
       });
       const data = await res.json();
@@ -160,11 +168,11 @@ export function HomeClient({ initialSections }: HomeClientProps) {
     e.preventDefault();
     const cleaned = roomCodeInput.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
     if (cleaned.length >= 4 && cleaned.length <= 6) {
+      triggerFeedback("join");
       router.push(`/party/${cleaned}`);
     }
   };
 
-  // Dedicated Hero preview track from "hero-spotlight" (never duplicated in Popular/Trending row below)
   const heroSection = sections.find((s) => s.id === "hero-spotlight");
   const trendingSection = sections.find((s) => s.id === "trending");
   const regionalSection = sections.find((s) => s.id === "india-regional");
@@ -186,11 +194,15 @@ export function HomeClient({ initialSections }: HomeClientProps) {
 
   return (
     <div className="space-y-12 pb-12">
-      {/* 1. PARTY-FIRST HERO + LIVE ROOM PREVIEW */}
-      <section className="relative overflow-hidden border-b border-white/[0.06]">
+      {/* 1. PARTY-FIRST MARQUEE HERO + LIVE TICKET-STUB PREVIEW */}
+      <section className="relative overflow-hidden border-b border-amber-500/15">
         <div className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-32 left-10 w-[460px] h-[460px] rounded-full bg-purple-600/20 blur-[140px]" />
-          <div className="absolute bottom-0 right-10 w-[400px] h-[400px] rounded-full bg-pink-600/15 blur-[130px]" />
+          <div
+            className={`absolute -top-28 left-10 w-[460px] h-[460px] rounded-full blur-[150px] transition-all duration-700 ${
+              votePulse || isPlaying ? "bg-[#ff6b2b]/25 scale-105" : "bg-[#ff6b2b]/15"
+            }`}
+          />
+          <div className="absolute bottom-0 right-10 w-[380px] h-[380px] rounded-full bg-amber-500/15 blur-[130px]" />
         </div>
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -198,37 +210,36 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-xs font-semibold text-purple-200"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#ff6b2b]/15 border border-[#ff6b2b]/35 text-xs font-bold tracking-wider uppercase text-amber-200"
             >
-              <Sparkles className="w-3.5 h-3.5 text-pink-400" />
-              No-Aux House Party Jukebox • Phones Control One Speaker
+              <Ticket className="w-3.5 h-3.5 text-[#ff6b2b]" />
+              No Signup • Room Ready Under 10 Seconds
             </motion.div>
 
             <motion.h1
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.05 }}
-              className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.06] text-white"
+              className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white"
             >
-              One Speaker.{" "}
-              <span className="bg-gradient-to-r from-pink-400 via-purple-400 to-blue-400 bg-clip-text text-transparent">
-                Every Phone Is The DJ.
+              Aux ki ladai khatam.{" "}
+              <span className="bg-gradient-to-r from-[#ff6b2b] via-amber-400 to-orange-300 bg-clip-text text-transparent">
+                Scan, add, vote, party.
               </span>
             </motion.h1>
 
             <p className="text-base sm:text-lg text-zinc-300 max-w-2xl leading-relaxed">
-              Built for Indian house parties: spin up a live Room in one tap, flash the QR code,
-              and let every friend queue Bollywood, Punjabi, Regional &amp; Global hits from their
-              own phone — no cable swapping and no guest sign-up required.
+              Every guest controls the speaker queue right from their phone browser—zero cables,
+              zero downloads, zero login wall for guests.
             </p>
 
-            {/* Primary Dual Action: Start a Room (1 tap, no login) + Enter 4-6 char Room Code */}
+            {/* Primary Dual Action: Start a Room + Enter 4-6 char Room Code */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-2xl">
               <button
                 type="button"
                 disabled={startingRoom}
                 onClick={() => void handleStartRoom()}
-                className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-sm sm:text-base font-extrabold text-white shadow-lg shadow-purple-600/30 hover:opacity-95 transition shrink-0 disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl bg-gradient-to-r from-[#ff6b2b] to-amber-500 text-sm sm:text-base font-black text-white shadow-lg shadow-orange-600/30 hover:opacity-95 transition shrink-0 disabled:opacity-60"
               >
                 <Radio className="w-4 h-4" />
                 {startingRoom ? "Creating Room..." : "Start a Room"}
@@ -236,7 +247,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
 
               <form
                 onSubmit={handleJoinCode}
-                className="flex-1 flex items-center gap-2 p-1.5 rounded-2xl bg-white/[0.06] border border-white/15 focus-within:border-purple-400 transition"
+                className="flex-1 flex items-center gap-2 p-1.5 rounded-2xl bg-white/[0.06] border border-amber-500/25 focus-within:border-[#ff6b2b] transition"
               >
                 <input
                   type="text"
@@ -245,16 +256,16 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                   onChange={(e) =>
                     setRoomCodeInput(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())
                   }
-                  placeholder="Enter 4–6 char code"
-                  aria-label="Enter 4 to 6 character Room Code"
+                  placeholder="Enter Code (e.g. A7K9P2)"
+                  aria-label="Enter Room Code"
                   className="flex-1 min-w-0 bg-transparent px-3 py-2 text-sm font-mono font-bold tracking-widest text-white placeholder:font-sans placeholder:tracking-normal placeholder:font-normal placeholder:text-zinc-500 focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!codeValid}
-                  className="px-4 py-2.5 rounded-xl bg-white text-black text-xs font-extrabold hover:bg-zinc-200 disabled:opacity-40 transition shrink-0"
+                  className="px-4 py-2.5 rounded-xl bg-amber-300 text-black text-xs font-black hover:bg-amber-200 disabled:opacity-40 transition shrink-0"
                 >
-                  Join →
+                  Enter Code
                 </button>
               </form>
             </div>
@@ -262,29 +273,32 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
               <span>1930s–2026 Catalog</span>
               <span>•</span>
-              <span>Synced Karaoke Lyrics</span>
+              <span>Antakshari &amp; Dedications</span>
               <span>•</span>
-              <Link href="/discover" className="text-purple-300 hover:text-white font-semibold">
-                Explore Full Catalog →
+              <Link href="/discover" className="text-amber-300 hover:text-white font-semibold">
+                Explore Catalog →
               </Link>
             </div>
           </div>
 
-          {/* Live Party Room Preview Card */}
+          {/* Live Ticket-Stub Party Preview Card */}
           <div className="lg:col-span-5">
-            <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4 relative overflow-hidden neon-glow">
+            <div
+              className={`ticket-stub rounded-3xl p-5 sm:p-6 space-y-4 relative overflow-hidden transition-shadow duration-500 ${
+                votePulse || isPlaying ? "marquee-glow" : ""
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  Live Party Preview
+                <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  <span className="w-2 h-2 rounded-full bg-[#ff6b2b] animate-ping" />
+                  Admit One • Live Preview
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] text-zinc-300 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10">
-                  <Users className="w-3 h-3 text-purple-400" />
+                <span className="inline-flex items-center gap-1 text-[11px] text-amber-100 px-2.5 py-0.5 rounded-full bg-[#ff6b2b]/20 border border-[#ff6b2b]/40">
+                  <Users className="w-3 h-3 text-[#ff6b2b]" />
                   {activeVoter.emoji} {activeVoter.name} voted
                 </span>
               </div>
 
-              {/* Rotating QR + Now Playing Deck */}
               <div className="flex items-center gap-4">
                 <div className="shrink-0 w-20 h-20 rounded-2xl bg-white p-1.5 shadow-lg flex items-center justify-center relative overflow-hidden">
                   {qrUrl ? (
@@ -304,19 +318,22 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                   <div className="min-w-0 flex-1 flex items-center gap-3">
                     <img
                       src={heroTrack.artworkUrl || "/icon.svg"}
-                      alt={`${heroTrack.title} album cover`}
-                      className="w-16 h-16 rounded-xl object-cover border border-white/10 shrink-0"
+                      alt={`${heroTrack.title} album artwork`}
+                      className="w-16 h-16 rounded-xl object-cover border border-amber-500/30 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <span className="text-[10px] uppercase tracking-wider text-pink-300 font-bold">
-                        Now Playing in Room
+                      <span className="text-[10px] uppercase tracking-wider text-amber-400 font-bold">
+                        Now Spinning
                       </span>
                       <p className="text-sm font-bold text-white truncate">{heroTrack.title}</p>
                       <p className="text-xs text-zinc-400 truncate">{heroTrack.artistName}</p>
                       <button
                         type="button"
-                        onClick={() => playTrack(heroTrack, heroQueuePreview, "hero-preview")}
-                        className="mt-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-[11px] font-bold text-white hover:opacity-95"
+                        onClick={() => {
+                          triggerFeedback("vote");
+                          playTrack(heroTrack, heroQueuePreview, "hero-preview");
+                        }}
+                        className="mt-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#ff6b2b] hover:bg-orange-500 text-[11px] font-bold text-white transition"
                       >
                         <Play className="w-3 h-3 fill-current" />
                         Preview Deck
@@ -328,8 +345,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
 
               <AudioVisualizer isPlaying={isPlaying} bars={32} height={36} />
 
-              {/* Animated Guest Vote Queue Preview */}
-              <div className="space-y-1.5 pt-2 border-t border-white/10">
+              <div className="space-y-1.5 pt-2 border-t border-amber-500/20">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   Live Crowd Queue (Votes Decide Next)
                 </p>
@@ -339,12 +355,12 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 ).map((item, idx) => (
                   <div
                     key={`${item.id}-pv-${idx}`}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.06]"
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-amber-500/15"
                   >
                     <span className="text-xs text-zinc-200 truncate">
                       {idx + 1}. {item.title}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-emerald-300 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-amber-300 shrink-0">
                       <ThumbsUp className="w-3 h-3" />+{previewVotes[idx] ?? 5}
                     </span>
                   </div>
@@ -362,24 +378,24 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             {
               step: "01",
               title: "Scan the QR Code",
-              desc: "Host connects one phone or laptop to the speaker. Friends scan the room QR—zero app install or login needed.",
+              desc: "Host connects one screen or speaker. Friends scan QR—zero app install or guest login needed.",
             },
             {
               step: "02",
-              title: "Add Songs from Any Phone",
-              desc: "Guests search Bollywood, Punjabi, Marathi, Retro or English tracks and queue them straight into the room.",
+              title: "Add Songs & Dedications",
+              desc: "Guests search Bollywood, Punjabi, Marathi, Retro or Global hits and attach birthday/shoutout messages.",
             },
             {
               step: "03",
-              title: "Crowd Votes Control Next",
-              desc: "Highest-voted tracks automatically rise to the top so everyone agrees on the next anthem.",
+              title: "Vote & Play Fair Queue",
+              desc: "Crowd upvotes promote top bangers while round-robin DJ rules ensure everyone gets a turn.",
             },
           ].map((card) => (
             <div
               key={card.step}
-              className="glass-panel rounded-2xl p-5 flex items-start gap-4 border border-white/[0.08]"
+              className="ticket-stub rounded-2xl p-5 flex items-start gap-4"
             >
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-600 to-pink-600 text-xs font-black text-white flex items-center justify-center shrink-0">
+              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff6b2b] to-amber-500 text-xs font-black text-black flex items-center justify-center shrink-0">
                 {card.step}
               </span>
               <div>
@@ -390,15 +406,15 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           ))}
         </section>
 
-        {/* 3. PARTY MOODS */}
+        {/* 3. PARTY MOODS & SEASONAL PACKS */}
         <section className="space-y-3.5">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <Flame className="w-4 h-4 text-pink-500" />
-              Party Moods
+              <Flame className="w-4 h-4 text-[#ff6b2b]" />
+              Party Moods &amp; Seasonal Room Packs
             </h2>
-            <Link href="/party" className="text-xs font-medium text-pink-400 hover:text-pink-300">
-              All Rooms →
+            <Link href="/party" className="text-xs font-medium text-amber-300 hover:text-amber-200">
+              Customize Room →
             </Link>
           </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
@@ -406,10 +422,10 @@ export function HomeClient({ initialSections }: HomeClientProps) {
               <Link
                 key={mood.slug}
                 href={`/party?mood=${mood.slug}`}
-                className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-purple-600/20 border border-white/10 hover:border-purple-500/40 text-sm text-zinc-200 transition"
+                className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-amber-500/20 hover:border-[#ff6b2b] text-sm text-zinc-200 transition"
               >
                 <span>{mood.emoji}</span>
-                <span className="font-medium text-white">{mood.name}</span>
+                <span className="font-semibold text-white">{mood.name}</span>
               </Link>
             ))}
           </div>
@@ -419,11 +435,11 @@ export function HomeClient({ initialSections }: HomeClientProps) {
         <section className="space-y-3.5">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <Disc3 className="w-4 h-4 text-purple-400" />
+              <Disc3 className="w-4 h-4 text-amber-400" />
               Era Time Machine (1930s–2026)
             </h2>
-            <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
-              Open Explorer →
+            <Link href="/discover" className="text-xs font-medium text-amber-300 hover:text-amber-200">
+              Scrub Eras Live →
             </Link>
           </div>
           <div className="flex gap-2.5 overflow-x-auto pb-1">
@@ -431,25 +447,25 @@ export function HomeClient({ initialSections }: HomeClientProps) {
               <Link
                 key={dec.slug}
                 href={`/discover?decade=${dec.slug}`}
-                className="shrink-0 rounded-2xl px-4 py-3 bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-purple-500/40 transition"
+                className="shrink-0 rounded-2xl px-4 py-3 bg-white/[0.04] hover:bg-white/[0.08] border border-amber-500/15 hover:border-[#ff6b2b] transition"
               >
-                <p className="text-[11px] font-mono text-purple-300">{dec.label}</p>
+                <p className="text-[11px] font-mono text-amber-300">{dec.label}</p>
                 <p className="text-sm font-semibold text-white mt-0.5">{dec.shortLabel}</p>
               </Link>
             ))}
           </div>
         </section>
 
-        {/* LOGGED-IN PERSONALIZATION ONLY: RECENTLY PLAYED & RECOMMENDED FOR USER */}
+        {/* LOGGED-IN PERSONALIZATION ONLY */}
         {user && recentlyPlayed.length > 0 && (
           <LazyHomeRow>
             <section className="space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                  <History className="w-4 h-4 text-blue-400" />
+                  <History className="w-4 h-4 text-amber-400" />
                   Recently Played
                 </h2>
-                <Link href="/library" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+                <Link href="/library" className="text-xs font-medium text-amber-300 hover:text-amber-200">
                   History →
                 </Link>
               </div>
@@ -475,7 +491,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 <h2 className="text-xl font-bold text-white">
                   Recommended For {user.fullName.split(" ")[0]}
                 </h2>
-                <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300">
+                <Link href="/discover" className="text-xs font-medium text-amber-300 hover:text-amber-200">
                   See All →
                 </Link>
               </div>
@@ -505,7 +521,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                     Fresh party crowd-pleasers across India &amp; global charts
                   </p>
                 </div>
-                <Link href="/discover" className="text-xs font-medium text-purple-400 hover:text-purple-300 shrink-0">
+                <Link href="/discover" className="text-xs font-medium text-amber-300 hover:text-amber-200 shrink-0">
                   See All →
                 </Link>
               </div>
@@ -529,19 +545,20 @@ export function HomeClient({ initialSections }: HomeClientProps) {
           <section className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold text-white">
+                <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#ff6b2b]" />
                   {regionalSection ? regionalSection.title : "Regional Cinema & Languages"}
                 </h2>
                 {regionalSection && (
                   <p className="text-xs text-zinc-400 mt-0.5">{regionalSection.subtitle}</p>
                 )}
               </div>
-              <div className="inline-flex rounded-full bg-white/5 p-1 border border-white/10">
+              <div className="inline-flex rounded-full bg-white/5 p-1 border border-amber-500/20">
                 <button
                   type="button"
                   onClick={() => setLangTab("india")}
                   className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
-                    langTab === "india" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+                    langTab === "india" ? "bg-[#ff6b2b] text-white" : "text-zinc-400 hover:text-white"
                   }`}
                 >
                   India ({LANGUAGES.filter((l) => l.regionGroup === "india").length})
@@ -550,7 +567,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                   type="button"
                   onClick={() => setLangTab("world")}
                   className={`px-3.5 py-1 rounded-full text-xs font-semibold transition ${
-                    langTab === "world" ? "bg-white text-black" : "text-zinc-400 hover:text-white"
+                    langTab === "world" ? "bg-[#ff6b2b] text-white" : "text-zinc-400 hover:text-white"
                   }`}
                 >
                   World ({LANGUAGES.filter((l) => l.regionGroup === "world").length})
@@ -563,7 +580,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 <Link
                   key={lang.slug}
                   href={`/discover?language=${lang.slug}`}
-                  className="px-3.5 py-2 rounded-full bg-white/[0.04] hover:bg-purple-600/25 border border-white/10 hover:border-purple-400/50 text-xs font-medium text-zinc-200 transition inline-flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-amber-500/15 hover:border-[#ff6b2b] text-xs font-medium text-zinc-200 transition inline-flex items-center gap-1.5"
                 >
                   <span className="font-semibold text-white">{lang.name}</span>
                   <span className="text-zinc-400">{lang.nativeName}</span>
@@ -588,7 +605,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
             <div className="pt-2 flex justify-center">
               <Link
                 href="/discover"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-sm font-semibold text-white transition"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white/5 hover:bg-[#ff6b2b]/15 border border-amber-500/25 text-sm font-semibold text-white transition"
               >
                 Explore All Decades (1930–2026), Genres, Artists &amp; Albums on Discover
                 <ArrowRight className="w-4 h-4" />

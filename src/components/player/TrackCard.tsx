@@ -147,7 +147,7 @@ export function TrackCard({
     <motion.div
       whileHover={{ y: -3 }}
       transition={{ duration: 0.2 }}
-      className="group relative rounded-2xl bg-[#10101a]/80 hover:bg-[#171726] border border-white/[0.06] hover:border-white/15 p-3 transition flex flex-col"
+      className="group relative rounded-2xl bg-[#161210]/90 hover:bg-[#1f1916] border border-amber-500/10 hover:border-[#ff6b2b]/35 p-3 transition flex flex-col"
     >
       <div className="relative aspect-square rounded-xl overflow-hidden mb-3 bg-zinc-900">
         <img
@@ -164,8 +164,8 @@ export function TrackCard({
           onClick={handlePlay}
           className={`z-10 absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full flex items-center justify-center shadow-xl transition ${
             isCurrent && isPlaying
-              ? "bg-pink-500 text-white opacity-100 scale-100"
-              : "bg-gradient-to-r from-purple-600 to-pink-600 text-white opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
+              ? "bg-[#ff6b2b] text-white opacity-100 scale-100"
+              : "bg-gradient-to-r from-[#ff6b2b] to-amber-500 text-white opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
           }`}
           aria-label={`Play ${track.title}`}
         >
@@ -178,7 +178,7 @@ export function TrackCard({
       </div>
 
       <div className="flex-1 min-w-0">
-        <h3 className={`text-sm font-semibold truncate ${isCurrent ? "text-purple-400" : "text-white"}`}>
+        <h3 className={`text-sm font-semibold truncate ${isCurrent ? "text-[#ff6b2b]" : "text-white"}`}>
           {track.title}
         </h3>
         <div className="flex items-center gap-1.5 text-xs text-zinc-400 truncate mt-0.5">

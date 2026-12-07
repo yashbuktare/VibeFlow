@@ -2,11 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  Award,
   BarChart3,
   Check,
   Disc3,
   FileAudio,
+  Flame,
   HardDrive,
   Heart,
   History,
@@ -14,6 +17,8 @@ import {
   ListMusic,
   Play,
   Plus,
+  Radio,
+  RotateCcw,
   Trash2,
   Upload,
   Wand2,
@@ -22,6 +27,13 @@ import { useAuth } from "@/context/AuthContext";
 import { usePlayer } from "@/context/PlayerContext";
 import { TrackCard } from "@/components/player/TrackCard";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
+import {
+  BADGE_CATALOG,
+  getDailyStreak,
+  getUnlockedBadges,
+  listPartyHistory,
+  type PartyHistoryRecord,
+} from "@/lib/retention/badgesAndHistory";
 import {
   importLocalAudioFile,
   listOfflineTracks,
@@ -45,6 +57,7 @@ function parseImportLines(rawText: string): string[] {
 }
 
 export default function LibraryPage() {
+  const router = useRouter();
   const { user, loading, favorites, playlists, refreshLibrary } = useAuth();
   const { playTrack } = usePlayer();
   const [history, setHistory] = useState<ListeningHistoryEntry[]>([]);
@@ -52,6 +65,41 @@ export default function LibraryPage() {
   const [newPlaylistDesc, setNewPlaylistDesc] = useState("");
   const [smartMood, setSmartMood] = useState(PARTY_MOODS[0].slug);
   const [creating, setCreating] = useState(false);
+
+  // Retention: Badges, Daily Streak & Past Parties ("Replay This Party")
+  const [partyHistory, setPartyHistory] = useState<PartyHistoryRecord[]>([]);
+  const [unlockedBadges, setUnlockedBadges] = useState<Record<string, string>>({});
+  const [streakDays, setStreakDays] = useState(0);
+  const [replayingCode, setReplayingCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPartyHistory(listPartyHistory());
+    setUnlockedBadges(getUnlockedBadges());
+    setStreakDays(getDailyStreak());
+  }, []);
+
+  const handleReplayParty = async (past: PartyHistoryRecord) => {
+    setReplayingCode(past.code);
+    try {
+      const res = await fetch("/api/party", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `${past.title} (Replay)`,
+          hostName: past.hostName || user?.fullName || "DJ Host",
+          mood: past.mood,
+          language: past.language || "",
+          decade: past.decade || "",
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.party?.code) {
+        router.push(`/party/${data.party.code}`);
+      }
+    } finally {
+      setReplayingCode(null);
+    }
+  };
 
   // Offline Vault state (works even when logged out or offline)
   const [offlineItems, setOfflineItems] = useState<OfflineVaultItem[]>([]);
@@ -295,6 +343,85 @@ export default function LibraryPage() {
           </p>
         </div>
       </div>
+
+      {/* Streaks, Badges & Past Parties ("Replay This Party") */}
+      <section className="ticket-stub rounded-3xl p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-white flex items-center gap-2">
+              <Award className="w-5 h-5 text-[#ff6b2b]" />
+              Streaks &amp; Party Badges
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Host rooms, explore 1930s–2026 eras, and play Antakshari to unlock badges
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#ff6b2b]/20 border border-[#ff6b2b]/40 text-xs font-black text-amber-200">
+            <Flame className="w-3.5 h-3.5 text-[#ff6b2b]" />
+            {streakDays || 1}-Day Party Streak
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {BADGE_CATALOG.map((b) => {
+            const unlocked = Boolean(unlockedBadges[b.id]);
+            return (
+              <div
+                key={b.id}
+                className={`p-3.5 rounded-2xl border transition ${
+                  unlocked
+                    ? "bg-[#ff6b2b]/15 border-[#ff6b2b]/50"
+                    : "bg-white/[0.02] border-white/10 opacity-60"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white">{b.title}</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      unlocked ? "bg-[#ff6b2b] text-black" : "bg-white/10 text-zinc-400"
+                    }`}
+                  >
+                    {unlocked ? "Unlocked" : "Locked"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400 mt-1">{b.description}</p>
+              </div>
+            );
+          })}
+        </div>
+
+        {partyHistory.length > 0 && (
+          <div className="pt-4 border-t border-amber-500/20 space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5" /> Past Parties ({partyHistory.length})
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {partyHistory.slice(0, 6).map((past) => (
+                <div
+                  key={past.code}
+                  className="p-3.5 rounded-2xl bg-white/[0.04] border border-amber-500/15 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white truncate">{past.title}</p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {past.mood} • Code {past.code}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={replayingCode === past.code}
+                    onClick={() => void handleReplayParty(past)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#ff6b2b] hover:bg-orange-500 text-[11px] font-extrabold text-white shrink-0 transition"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    {replayingCode === past.code ? "Starting..." : "Replay"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Hybrid Offline Vault (Always available, even offline / without internet!) */}
       <section className="glass-panel rounded-3xl p-6 space-y-5">

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Compass, Disc3, Globe2, Play, Radio, Shuffle, Sparkles, User, Wand2 } from "lucide-react";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import { splitIndividualArtists } from "@/lib/music/metadataUtils";
+import { recordEraExplored } from "@/lib/retention/badgesAndHistory";
 import { TrackCard } from "@/components/player/TrackCard";
 import { usePlayer } from "@/context/PlayerContext";
 import { useAuth } from "@/context/AuthContext";
@@ -59,6 +60,12 @@ function DiscoverContent() {
     }
     return [...map.values()];
   }, [tracks]);
+
+  useEffect(() => {
+    if (decade) recordEraExplored(decade);
+  }, [decade]);
+
+  const activeDecadeIdx = decade ? DECADES.findIndex((d) => d.slug === decade) : -1;
 
   const tuneTimeMachineRadio = () => {
     if (tracks.length === 0) return;
@@ -182,29 +189,29 @@ function DiscoverContent() {
         </div>
       )}
 
-      {/* Time-Machine Radio + State/Scene Atlas */}
+      {/* Time-Machine Radio + 1930→2026 Scrubber + State/Scene Atlas */}
       <div
-        className={`rounded-3xl border border-white/15 p-6 bg-gradient-to-br ${
-          activeDecadeMeta?.gradient || "from-purple-900/50 via-[#12121d] to-emerald-950/40"
-        } space-y-5 shadow-xl`}
+        className={`rounded-3xl border border-amber-500/25 p-6 bg-gradient-to-br ${
+          activeDecadeMeta?.gradient || "from-[#2a180d] via-[#120e0b] to-[#1a140f]"
+        } space-y-5 shadow-xl transition-all duration-500`}
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#1ED760]">
+            <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-amber-300">
               <Radio className="w-3.5 h-3.5 animate-pulse" />
-              Time-Machine Radio • {activeDecadeMeta ? activeDecadeMeta.label : "1930–2026 Endless"}
+              Era Time Machine • {activeDecadeMeta ? activeDecadeMeta.label : "1930–2026 Endless"}
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
-              <Disc3 className="w-5 h-5 text-white/80" />
+              <Disc3 className="w-5 h-5 text-[#ff6b2b]" />
               {activeDecadeMeta
                 ? `${activeDecadeMeta.shortLabel}${activeLanguageMeta ? ` • ${activeLanguageMeta.name}` : ""}`
                 : activeLanguageMeta
                 ? `${activeLanguageMeta.name} (${activeLanguageMeta.regionLabel})`
-                : "Spin Any Era & Indian State Dial"}
+                : "Scrub Any Era (1930→2026) & State Dial"}
             </h2>
-            <p className="text-xs text-zinc-200/80 max-w-2xl">
+            <p className="text-xs text-zinc-200/85 max-w-2xl">
               {activeDecadeMeta?.tagline ||
-                "Jump from 1950s vinyl classics & 90s Bollywood cassettes to 2026 regional hits in one click."}
+                "Drag the 1930→2026 scrubber below to morph skins from 50s cinema sepia & 80s synth to 90s cassettes & 2026 hits."}
             </p>
           </div>
 
@@ -213,7 +220,7 @@ function DiscoverContent() {
               type="button"
               disabled={tracks.length === 0}
               onClick={tuneTimeMachineRadio}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1ED760] hover:bg-[#1fdf64] text-black text-xs font-extrabold transition disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#ff6b2b] hover:bg-orange-500 text-white text-xs font-extrabold transition disabled:opacity-50"
             >
               <Shuffle className="w-3.5 h-3.5" />
               Tune Radio Station
@@ -238,6 +245,48 @@ function DiscoverContent() {
                 <Globe2 className="w-3 h-3" /> World
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* Interactive 1930 → 2026 Horizontal Era Scrubber */}
+        <div className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-bold text-amber-200">
+            <span>1930 Vinyl Dawn</span>
+            <span>
+              {activeDecadeMeta ? `${activeDecadeMeta.label} — ${activeDecadeMeta.shortLabel}` : "Drag scrubber to pick era (All Eras)"}
+            </span>
+            <span>2026 Modern</span>
+          </div>
+          <input
+            type="range"
+            min={-1}
+            max={DECADES.length - 1}
+            step={1}
+            value={activeDecadeIdx}
+            onChange={(e) => {
+              const idx = parseInt(e.target.value, 10);
+              const nextDecade = idx >= 0 ? DECADES[idx].slug : "";
+              setDecade(nextDecade);
+              syncUrl(nextDecade, language, genre);
+            }}
+            aria-label="Era Time Machine 1930 to 2026 scrubber"
+            className="w-full accent-[#ff6b2b] cursor-pointer"
+          />
+          <div className="flex justify-between text-[10px] font-mono text-zinc-400">
+            <span>All</span>
+            {DECADES.map((d) => (
+              <button
+                key={`scrub-${d.slug}`}
+                type="button"
+                onClick={() => {
+                  setDecade(d.slug);
+                  syncUrl(d.slug, language, genre);
+                }}
+                className={decade === d.slug ? "text-[#ff6b2b] font-bold" : "hover:text-white"}
+              >
+                {d.startYear}s
+              </button>
+            ))}
           </div>
         </div>
 

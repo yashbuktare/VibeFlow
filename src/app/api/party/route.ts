@@ -20,6 +20,7 @@ const createPartySchema = z.object({
   language: z.string().optional(),
   decade: z.string().optional(),
   playbackMode: z.enum(["full", "hook_drop"]).optional(),
+  timeToFirstRoomMs: z.number().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -55,6 +56,17 @@ export async function POST(req: NextRequest) {
     playbackMode:
       parsed.data.playbackMode || (moodMeta.defaultHookMode ? "hook_drop" : "full"),
     initialTracks,
+  });
+
+  if (typeof parsed.data.timeToFirstRoomMs === "number") {
+    void db.recordGrowthMetric({
+      event: "time_to_first_room",
+      valueMs: parsed.data.timeToFirstRoomMs,
+    });
+  }
+  void db.recordGrowthMetric({
+    event: "room_hosted",
+    hostKey: user?.id || parsed.data.hostName?.trim() || ip,
   });
 
   return NextResponse.json({ party }, { status: 201 });

@@ -39,6 +39,16 @@ interface AdminOverviewData {
     apiCallsLogged: number;
     playbackErrors: number;
   };
+  growth?: {
+    avgTimeToFirstRoomMs: number;
+    guestsPerRoom: number;
+    songsQueuedPerGuest: number;
+    recapShares: number;
+    roomsHostedPerUser: number;
+    votesCast: number;
+    dedicationsSent: number;
+    antakshariRounds: number;
+  };
   users: UserProfile[];
   parties: PartySession[];
   playlists: UserPlaylist[];
@@ -149,13 +159,52 @@ export default function AdminDashboardPage() {
           const Icon = s.icon;
           return (
             <div key={s.label} className="glass-panel rounded-2xl p-5 space-y-2">
-              <Icon className="w-5 h-5 text-purple-400" />
+              <Icon className="w-5 h-5 text-[#ff6b2b]" />
               <p className="text-2xl font-extrabold text-white">{s.value}</p>
               <p className="text-xs text-zinc-400">{s.label}</p>
             </div>
           );
         })}
       </div>
+
+      {/* Viral Growth & Engagement Telemetry */}
+      {data.growth && (
+        <div className="ticket-stub rounded-3xl p-6 space-y-4">
+          <div>
+            <span className="text-xs font-black uppercase tracking-widest text-[#ff6b2b]">
+              Viral Growth Telemetry
+            </span>
+            <h2 className="text-xl font-bold text-white mt-0.5">
+              Room Funnel, Retention &amp; Share Metrics
+            </h2>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              {
+                label: "Avg Time to 1st Room",
+                val: data.growth.avgTimeToFirstRoomMs
+                  ? `${(data.growth.avgTimeToFirstRoomMs / 1000).toFixed(1)}s`
+                  : "—",
+              },
+              { label: "Guests / Room", val: data.growth.guestsPerRoom },
+              { label: "Songs Queued / Guest", val: data.growth.songsQueuedPerGuest },
+              { label: "9:16 Recap Shares", val: data.growth.recapShares },
+              { label: "Rooms Hosted / User", val: data.growth.roomsHostedPerUser },
+              { label: "Crowd Votes Cast", val: data.growth.votesCast },
+              { label: "Dedications Sent", val: data.growth.dedicationsSent },
+              { label: "Antakshari Rounds", val: data.growth.antakshariRounds },
+            ].map((m) => (
+              <div
+                key={m.label}
+                className="rounded-2xl bg-white/[0.04] border border-amber-500/20 p-4"
+              >
+                <p className="text-xl font-black text-white">{m.val}</p>
+                <p className="text-[11px] text-zinc-400 mt-0.5">{m.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* API Integrations Health */}
       <div className="glass-panel rounded-3xl p-6 space-y-4">

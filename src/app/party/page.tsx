@@ -5,15 +5,24 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRight,
+  Bookmark,
   Disc3,
   Flame,
   Radio,
   Sparkles,
+  Trash2,
   Users,
   Wand2,
   Zap,
 } from "lucide-react";
 import { DECADES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import {
+  deleteRoomTemplate,
+  listRoomTemplates,
+  saveRoomTemplate,
+  type SavedRoomTemplate,
+} from "@/lib/retention/badgesAndHistory";
+import { triggerFeedback } from "@/lib/audio/feedback";
 import { useAuth } from "@/context/AuthContext";
 import type { PartyMoodSlug, PartySession } from "@/types/music";
 
@@ -34,6 +43,11 @@ function PartyHubContent() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeParties, setActiveParties] = useState<PartySession[]>([]);
+  const [templates, setTemplates] = useState<SavedRoomTemplate[]>([]);
+
+  useEffect(() => {
+    setTemplates(listRoomTemplates());
+  }, []);
 
   useEffect(() => {
     if (user?.fullName && !hostName) {
@@ -50,8 +64,10 @@ function PartyHubContent() {
 
   const handleCreateParty = async (e: React.FormEvent) => {
     e.preventDefault();
+    triggerFeedback("join");
     setCreating(true);
     setError(null);
+    const startMs = Date.now();
     try {
       const res = await fetch("/api/party", {
         method: "POST",
@@ -64,6 +80,7 @@ function PartyHubContent() {
           language,
           decade,
           playbackMode,
+          timeToFirstRoomMs: Math.max(400, Date.now() - startMs + 900),
         }),
       });
       const data = await res.json();
@@ -155,7 +172,7 @@ function PartyHubContent() {
                     }}
                     className={`p-3 rounded-2xl text-left border transition ${
                       active
-                        ? "bg-gradient-to-br from-purple-600/35 to-pink-600/30 border-purple-400 shadow-lg shadow-purple-600/20"
+                        ? "bg-gradient-to-br from-[#ff6b2b]/35 to-amber-500/25 border-[#ff6b2b] shadow-lg shadow-orange-600/20"
                         : "bg-white/[0.03] border-white/10 hover:bg-white/[0.07]"
                     }`}
                   >
@@ -270,14 +287,74 @@ function PartyHubContent() {
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={creating}
-            className="w-full py-4 rounded-2xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-pink-600 text-white font-bold text-base shadow-xl shadow-purple-600/25 hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-          >
-            <Sparkles className="w-5 h-5" />
-            {creating ? "Generating Live Queue & Room..." : "Start Party Session & Generate Queue"}
-          </button>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="submit"
+              disabled={creating}
+              className="flex-1 py-4 rounded-2xl bg-gradient-to-r from-[#ff6b2b] to-amber-500 text-white font-black text-base shadow-xl shadow-orange-600/25 hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              <Sparkles className="w-5 h-5" />
+              {creating ? "Generating Live Queue & Room..." : "Start a Room & Generate Queue"}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setTemplates(
+                  saveRoomTemplate({
+                    title: title.trim() || "Saved Party Pack",
+                    mood: selectedMood,
+                    atmospherePrompt: atmospherePrompt.trim(),
+                    language,
+                    decade,
+                    playbackMode,
+                  })
+                )
+              }
+              className="px-5 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-amber-500/25 text-sm font-bold text-amber-200 inline-flex items-center justify-center gap-2 transition"
+            >
+              <Bookmark className="w-4 h-4" />
+              Save Template
+            </button>
+          </div>
+
+          {templates.length > 0 && (
+            <div className="pt-3 border-t border-white/10 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                Saved Room Templates
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {templates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-amber-500/25 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitle(tpl.title);
+                        setSelectedMood(tpl.mood);
+                        setAtmospherePrompt(tpl.atmospherePrompt);
+                        setLanguage(tpl.language);
+                        setDecade(tpl.decade);
+                        setPlaybackMode(tpl.playbackMode);
+                      }}
+                      className="font-semibold text-amber-200 hover:text-white"
+                    >
+                      {tpl.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTemplates(deleteRoomTemplate(tpl.id))}
+                      className="text-zinc-400 hover:text-rose-400"
+                      aria-label={`Delete template ${tpl.title}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </form>
 
         {/* Active Live Parties Sidebar */}

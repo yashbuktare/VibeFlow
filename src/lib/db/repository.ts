@@ -1092,11 +1092,63 @@ export const db = {
     }
   },
 
+  async recordGrowthMetric(input: {
+    event:
+      | "time_to_first_room"
+      | "recap_share"
+      | "vote"
+      | "dedication"
+      | "antakshari_round"
+      | "room_hosted";
+    valueMs?: number;
+    hostKey?: string;
+  }): Promise<void> {
+    const store = readLocalStore();
+    const gm = store.growthMetrics;
+    if (input.event === "time_to_first_room" && typeof input.valueMs === "number") {
+      gm.timeToFirstRoomMsSamples.push(Math.max(100, Math.min(120_000, Math.round(input.valueMs))));
+      if (gm.timeToFirstRoomMsSamples.length > 200) {
+        gm.timeToFirstRoomMsSamples = gm.timeToFirstRoomMsSamples.slice(-200);
+      }
+    } else if (input.event === "recap_share") {
+      gm.recapShares += 1;
+    } else if (input.event === "vote") {
+      gm.votesCast += 1;
+    } else if (input.event === "dedication") {
+      gm.dedicationsSent += 1;
+    } else if (input.event === "antakshari_round") {
+      gm.antakshariRounds += 1;
+    } else if (input.event === "room_hosted" && input.hostKey) {
+      gm.roomsHostedByUser[input.hostKey] = (gm.roomsHostedByUser[input.hostKey] || 0) + 1;
+    }
+    writeLocalStore(store);
+  },
+
   async getAdminOverview() {
     const store = readLocalStore();
     const users = await this.listUsers();
     const parties = await this.listActiveParties();
     const playlists = await this.listPlaylists();
+
+    const gm = store.growthMetrics;
+    const avgTimeToFirstRoomMs =
+      gm.timeToFirstRoomMsSamples.length > 0
+        ? Math.round(
+            gm.timeToFirstRoomMsSamples.reduce((a, b) => a + b, 0) /
+              gm.timeToFirstRoomMsSamples.length
+          )
+        : 0;
+    const totalParticipants = parties.reduce((acc, p) => acc + p.participants.length, 0);
+    const totalQueued = parties.reduce((acc, p) => acc + p.queue.length, 0);
+    const guestsPerRoom =
+      parties.length > 0 ? Number((totalParticipants / parties.length).toFixed(1)) : 0;
+    const songsQueuedPerGuest =
+      totalParticipants > 0 ? Number((totalQueued / totalParticipants).toFixed(1)) : 0;
+    const hostEntries = Object.values(gm.roomsHostedByUser);
+    const roomsHostedPerUser =
+      hostEntries.length > 0
+        ? Number((hostEntries.reduce((a, b) => a + b, 0) / hostEntries.length).toFixed(1))
+        : 0;
 
     return {
       mode: isSupabaseConfigured() ? "supabase" : "local",
@@ -1114,6 +1166,16 @@ export const db = {
         cachedTracks: Object.keys(store.cachedTracks).length,
         apiCallsLogged: store.apiUsageLogs.length,
         playbackErrors: store.playbackErrors.length,
+      },
+      growth: {
+        avgTimeToFirstRoomMs,
+        guestsPerRoom,
+        songsQueuedPerGuest,
+        recapShares: gm.recapShares,
+        roomsHostedPerUser,
+        votesCast: gm.votesCast,
+        dedicationsSent: gm.dedicationsSent,
+        antakshariRounds: gm.antakshariRounds,
       },
       users,
       parties,

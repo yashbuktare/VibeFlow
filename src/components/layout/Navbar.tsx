@@ -70,15 +70,15 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-[#06060b]/85 backdrop-blur-xl border-b border-white/[0.08]">
+    <header className="sticky top-0 z-30 bg-[#0b0908]/90 backdrop-blur-xl border-b border-amber-500/15">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Brand */}
         <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-pink-500 via-purple-600 to-blue-500 flex items-center justify-center shadow-lg shadow-purple-600/30 group-hover:scale-105 transition">
-            <Disc3 className="w-5 h-5 text-white animate-[spin_8s_linear_infinite]" />
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff6b2b] to-amber-500 flex items-center justify-center shadow-lg shadow-orange-600/30 group-hover:scale-105 transition">
+            <Disc3 className="w-5 h-5 text-black animate-[spin_8s_linear_infinite]" />
           </div>
           <div>
-            <span className="text-lg font-extrabold tracking-tight bg-gradient-to-r from-white via-purple-200 to-pink-300 bg-clip-text text-transparent">
+            <span className="text-lg font-black tracking-tight bg-gradient-to-r from-amber-100 via-orange-300 to-[#ff6b2b] bg-clip-text text-transparent">
               VibeFlow
             </span>
           </div>
@@ -96,9 +96,9 @@ export function Navbar() {
                 href={item.href}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap ${
                   active
-                    ? "bg-white/10 text-white"
+                    ? "bg-[#ff6b2b]/20 text-amber-200 border border-[#ff6b2b]/40"
                     : item.highlight
-                    ? "text-pink-300 hover:bg-pink-500/15 border border-pink-500/25"
+                    ? "text-orange-300 hover:bg-orange-500/15 border border-orange-500/30"
                     : "text-zinc-400 hover:text-white hover:bg-white/5"
                 }`}
               >
@@ -162,16 +162,8 @@ export function Navbar() {
                 {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
               <Link
-                href="/profile"
-                className="p-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition"
-                title="Settings"
-                aria-label="Settings"
-              >
-                <Settings className="w-4 h-4" />
-              </Link>
-              <Link
                 href="/auth"
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#1ED760] hover:bg-[#1fdf64] text-xs font-extrabold text-black transition shadow-md shadow-[#1DB954]/20"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#ff6b2b] hover:bg-orange-500 text-xs font-extrabold text-white transition shadow-md shadow-orange-600/25"
               >
                 Log In
               </Link>

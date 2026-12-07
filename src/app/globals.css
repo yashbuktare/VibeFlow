@@ -1,13 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #06060b;
-  --foreground: #f4f4f8;
-  --surface: #0e0e18;
-  --surface-elevated: #161626;
-  --accent-purple: #8b5cf6;
-  --accent-pink: #ec4899;
-  --accent-blue: #3b82f6;
+  --background: #0b0908;
+  --foreground: #f8f5f0;
+  --surface: #14110f;
+  --surface-elevated: #1d1815;
+  --accent-primary: #ff6b2b;
+  --accent-gold: #f59e0b;
 }
 
 @theme inline {
@@ -19,8 +18,8 @@
 
 html,
 body {
-  background-color: #06060b;
-  color: #f4f4f8;
+  background-color: #0b0908;
+  color: #f8f5f0;
   scroll-behavior: smooth;
 }
 
@@ -29,60 +28,72 @@ button,
   cursor: pointer;
 }
 
-/* Custom sleek dark scrollbar */
+/* Warm charcoal & saffron scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #08080f;
+  background: #0e0b09;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.35);
+  background: rgba(255, 107, 43, 0.42);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(236, 72, 153, 0.55);
+  background: rgba(245, 158, 11, 0.65);
 }
 
 .glass-panel {
-  background: rgba(16, 16, 28, 0.72);
+  background: rgba(20, 17, 15, 0.84);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 194, 140, 0.12);
+}
+
+.ticket-stub {
+  position: relative;
+  border: 1px dashed rgba(255, 159, 67, 0.38);
+  background: linear-gradient(145deg, rgba(28, 22, 18, 0.94), rgba(14, 11, 9, 0.96));
+}
+
+.marquee-glow {
+  box-shadow: 0 0 42px -12px rgba(255, 107, 43, 0.48),
+    0 0 22px -10px rgba(245, 158, 11, 0.28);
 }
 
 .neon-glow {
-  box-shadow: 0 0 40px -12px rgba(139, 92, 246, 0.55),
-    0 0 24px -10px rgba(236, 72, 153, 0.35);
+  box-shadow: 0 0 40px -12px rgba(255, 107, 43, 0.45),
+    0 0 22px -10px rgba(245, 158, 11, 0.25);
 }
 
 /* Light theme support when toggled via Navbar */
 html[data-theme="light"],
 html[data-theme="light"] body {
-  background-color: #f4f4f8;
-  color: #18181b;
+  background-color: #faf6f0;
+  color: #1c1917;
 }
 
 html[data-theme="light"] header {
-  background-color: rgba(255, 255, 255, 0.88);
-  border-color: rgba(24, 24, 27, 0.1);
+  background-color: rgba(255, 250, 244, 0.9);
+  border-color: rgba(28, 25, 23, 0.1);
 }
 
-html[data-theme="light"] .glass-panel {
-  background: rgba(255, 255, 255, 0.85);
-  border-color: rgba(24, 24, 27, 0.12);
+html[data-theme="light"] .glass-panel,
+html[data-theme="light"] .ticket-stub {
+  background: rgba(255, 252, 247, 0.9);
+  border-color: rgba(28, 25, 23, 0.14);
 }
 
 html[data-theme="light"] .text-white {
-  color: #18181b;
+  color: #1c1917;
 }
 
 html[data-theme="light"] .bg-gradient-to-r.text-white,
-html[data-theme="light"] .bg-purple-600.text-white,
+html[data-theme="light"] .bg-\[\#ff6b2b\].text-white,
 html[data-theme="light"] .bg-\[\#24292F\].text-white,
 html[data-theme="light"] .bg-black.text-white {
   color: #ffffff;
@@ -90,5 +101,5 @@ html[data-theme="light"] .bg-black.text-white {
 
 html[data-theme="light"] .text-zinc-300,
 html[data-theme="light"] .text-zinc-400 {
-  color: #52525b;
+  color: #57534e;
 }

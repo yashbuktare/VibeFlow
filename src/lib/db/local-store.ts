@@ -26,6 +26,14 @@ export interface LocalStoreData {
   youtubeVideoCache: Record<string, string[]>;
   apiUsageLogs: ApiUsageLog[];
   playbackErrors: PlaybackErrorLog[];
+  growthMetrics: {
+    timeToFirstRoomMsSamples: number[];
+    recapShares: number;
+    votesCast: number;
+    dedicationsSent: number;
+    antakshariRounds: number;
+    roomsHostedByUser: Record<string, number>;
+  };
   platformSettings: {
     defaultPlaybackMode: "hook_drop" | "full";
     maxQueueSize: number;
@@ -75,6 +83,14 @@ function createInitialData(): LocalStoreData {
     youtubeVideoCache: {},
     apiUsageLogs: [],
     playbackErrors: [],
+    growthMetrics: {
+      timeToFirstRoomMsSamples: [],
+      recapShares: 0,
+      votesCast: 0,
+      dedicationsSent: 0,
+      antakshariRounds: 0,
+      roomsHostedByUser: {},
+    },
     platformSettings: {
       defaultPlaybackMode: "hook_drop",
       maxQueueSize: 100,
@@ -111,6 +127,10 @@ export function readLocalStore(): LocalStoreData {
       global.__vibeflowLocalStore = {
         ...createInitialData(),
         ...parsed,
+        growthMetrics: {
+          ...createInitialData().growthMetrics,
+          ...(parsed.growthMetrics || {}),
+        },
       };
       return global.__vibeflowLocalStore;
     }

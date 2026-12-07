@@ -16,9 +16,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VibeFlow — No-Aux Music Streaming & Live Party Platform (1930–2026)",
+  title: "VibeFlow — No-Aux Party Jukebox & Music Discovery",
   description:
-    "Discover music from every era of cinema (1930s to 2026) across Bollywood, Punjabi, English, South Indian & International catalogs, and host live collaborative Party Mode sessions.",
+    "Aux ki ladai khatam. Scan QR, add songs, vote live & host Indian house parties with synced lyrics across 1930s–2026 eras.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#7c3aed",
+  themeColor: "#ff6b2b",
 };
 
 export default function RootLayout({
@@ -40,7 +40,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full bg-[#06060b] text-zinc-100 font-sans selection:bg-purple-500/30 selection:text-white">
+      <body className="min-h-full bg-[#0b0908] text-stone-100 font-sans selection:bg-orange-500/30 selection:text-white">
         <Providers>{children}</Providers>
         <Analytics />
         <SpeedInsights />

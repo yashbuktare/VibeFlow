@@ -19,6 +19,12 @@ import {
   type SoundLabPreset,
   type SoundLabState,
 } from "@/lib/audio/soundLabEngine";
+import {
+  beginSpotifyPkceAuth,
+  clearSpotifyToken,
+  getStoredSpotifyToken,
+  loadSpotifyWebPlaybackSdk,
+} from "@/lib/music/spotifySdk";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -78,6 +84,12 @@ interface PlayerContextValue {
   youtubeVideoId: string | null;
   youtubeMode: boolean;
   youtubeAvailable: boolean;
+  spotifyConnected: boolean;
+  isPreviewFallback: boolean;
+  crossfadeSec: number;
+  setCrossfadeSec: (sec: number) => void;
+  connectSpotify: () => Promise<void>;
+  disconnectSpotify: () => void;
   authGateOpen: boolean;
   setAuthGateOpen: (open: boolean) => void;
   registerYtContainer: (el: HTMLDivElement | null) => void;
@@ -162,6 +174,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [youtubeVideoId, setYoutubeVideoId] = useState<string | null>(null);
   const [youtubeMode, setYoutubeMode] = useState(false);
   const [youtubeAvailable, setYoutubeAvailable] = useState(false);
+  const [spotifyConnected, setSpotifyConnected] = useState(false);
+  const [spotifyDeviceId, setSpotifyDeviceId] = useState<string | null>(null);
+  const [spotifyPlaying, setSpotifyPlaying] = useState(false);
+  const [crossfadeSec, setCrossfadeSec] = useState<number>(4);
+  const [isPreviewFallback, setIsPreviewFallback] = useState(false);
   const [authGateOpen, setAuthGateOpen] = useState(false);
 
   useEffect(() => {
@@ -209,7 +226,70 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       .then((r) => r.json())
       .then((d) => setYoutubeAvailable(Boolean(d?.integrations?.youtube)))
       .catch(() => {});
+
+    const spToken = getStoredSpotifyToken();
+    if (spToken) {
+      setSpotifyConnected(true);
+      void loadSpotifyWebPlaybackSdk().then(() => {
+        const SpotifyGlobal = (window as unknown as {
+          Spotify?: {
+            Player: new (opts: {
+              name: string;
+              getOAuthToken: (cb: (t: string) => void) => void;
+              volume: number;
+            }) => {
+              addListener: (ev: string, cb: (payload: { device_id?: string }) => void) => void;
+              connect: () => Promise<boolean>;
+            };
+          };
+        }).Spotify;
+        if (!SpotifyGlobal?.Player) return;
+        const player = new SpotifyGlobal.Player({
+          name: "VibeFlow Host Speaker",
+          getOAuthToken: (cb) => {
+            const latest = getStoredSpotifyToken();
+            if (latest) cb(latest.accessToken);
+          },
+          volume: 0.85,
+        });
+        player.addListener("ready", ({ device_id }) => {
+          if (device_id) setSpotifyDeviceId(device_id);
+        });
+        void player.connect();
+      });
+    }
   }, []);
+
+  const connectSpotify = useCallback(async () => {
+    const res = await beginSpotifyPkceAuth();
+    if (!res.ok && res.error) {
+      setPlaybackNotice(res.error);
+    }
+  }, []);
+
+  const disconnectSpotify = useCallback(() => {
+    clearSpotifyToken();
+    setSpotifyConnected(false);
+    setSpotifyDeviceId(null);
+    setSpotifyPlaying(false);
+  }, []);
+
+  const fadeOutCurrentAudio = useCallback(async () => {
+    const ms = Math.min(2500, Math.max(0, crossfadeSec * 280));
+    if (ms < 150 || isMuted) return;
+    const steps = 6;
+    const stepMs = Math.floor(ms / steps);
+    for (let i = steps - 1; i >= 0; i--) {
+      const ratio = i / steps;
+      if (audioRef.current) audioRef.current.volume = Math.max(0, volume * ratio);
+      try {
+        ytPlayerRef.current?.setVolume(Math.round(volume * ratio * 100));
+      } catch {
+        // ignore
+      }
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+  }, [crossfadeSec, isMuted, volume]);
 
   const persistPlayerSnapshot = useCallback(
     (overrideTime?: number) => {
@@ -614,15 +694,48 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const loadAndPlayTrack = useCallback(
     async (track: Track, autoPlay: boolean) => {
       setPlaybackNotice(null);
+      setIsPreviewFallback(false);
+      setSpotifyPlaying(false);
       setCurrentTime(pendingStartSecRef.current > 0 ? pendingStartSecRef.current : 0);
 
-      // Local offline tracks or Audius full-length MP3s play natively in <audio>
+      if (autoPlay && (isPlaying || spotifyPlaying)) {
+        await fadeOutCurrentAudio();
+      }
+
+      // 1. Optional Spotify Web Playback SDK for authenticated Spotify Premium host
+      const spToken = getStoredSpotifyToken();
+      if (autoPlay && spToken && spotifyDeviceId && track.spotifyUri) {
+        try {
+          const spRes = await fetch(
+            `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(spotifyDeviceId)}`,
+            {
+              method: "PUT",
+              headers: {
+                Authorization: `Bearer ${spToken.accessToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ uris: [track.spotifyUri] }),
+            }
+          );
+          if (spRes.ok) {
+            setYoutubeMode(false);
+            setSpotifyPlaying(true);
+            setIsPlaying(true);
+            setDuration(Math.round((track.durationMs || 210000) / 1000));
+            return;
+          }
+        } catch {
+          // fall through to YouTube or preview cleanly
+        }
+      }
+
+      // 2. Local offline tracks or Audius full-length MP3s play natively in <audio>
       if (track.provider === "local" || track.isFullTrack || !autoPlay) {
         await playHtmlAudioFallback(track, autoPlay);
         return;
       }
 
-      // Play saved offline copy if available before calling YouTube
+      // 3. Play saved offline copy if available before calling YouTube
       const offlineUrl = await getOfflineAudioObjectUrl(track.id);
       if (offlineUrl) {
         URL.revokeObjectURL(offlineUrl);
@@ -631,7 +744,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       const settings = loadAppSettings();
-      // If YouTube Data API v3 is configured and user wants full-track streams, play full track
+      // 4. YouTube Data API v3 + IFrame Player (Primary full-track speaker)
       if (youtubeAvailable && settings.preferFullTracks && settings.streamingQuality !== "data-saver") {
         try {
           const res = await fetch(
@@ -652,13 +765,23 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             return;
           }
         } catch {
-          // Fall back to audio preview cleanly
+          // Fall back to labelled 30s preview cleanly
         }
       }
 
+      // 5. Explicit 30s preview fallback
+      setIsPreviewFallback(true);
       await playHtmlAudioFallback(track, autoPlay);
     },
-    [playHtmlAudioFallback, startYouTubeVideo, youtubeAvailable]
+    [
+      fadeOutCurrentAudio,
+      isPlaying,
+      playHtmlAudioFallback,
+      spotifyDeviceId,
+      spotifyPlaying,
+      startYouTubeVideo,
+      youtubeAvailable,
+    ]
   );
 
   const nextTrack = useCallback(() => {
@@ -1074,6 +1197,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         youtubeVideoId,
         youtubeMode,
         youtubeAvailable,
+        spotifyConnected,
+        isPreviewFallback,
+        crossfadeSec,
+        setCrossfadeSec,
+        connectSpotify,
+        disconnectSpotify,
         authGateOpen,
         setAuthGateOpen,
         registerYtContainer,

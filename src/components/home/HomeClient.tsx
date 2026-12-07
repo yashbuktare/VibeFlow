@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
-  Disc3,
   Flame,
   History,
   Play,
@@ -22,7 +21,10 @@ import { useAuth } from "@/context/AuthContext";
 import { AudioVisualizer } from "@/components/player/AudioVisualizer";
 import { TrackCard } from "@/components/player/TrackCard";
 import { triggerFeedback } from "@/lib/audio/feedback";
-import { DECADES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
+import { EraTimeMachine } from "@/components/era/EraTimeMachine";
+import { MoodIcon } from "@/components/icons/MoodIcon";
+import { trackGrowthEvent } from "@/lib/analytics/posthogClient";
 import type { HomeSection } from "@/lib/music/catalog";
 import type { ListeningHistoryEntry, Track } from "@/types/music";
 
@@ -157,6 +159,10 @@ export function HomeClient({ initialSections }: HomeClientProps) {
       });
       const data = await res.json();
       if (res.ok && data.party?.code) {
+        if (data.hostToken) {
+          localStorage.setItem(`vibeflow_host_token_${data.party.code}`, data.hostToken);
+        }
+        trackGrowthEvent("room_created", { source: "hero_cta" });
         router.push(`/party/${data.party.code}`);
       }
     } finally {
@@ -169,7 +175,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
     const cleaned = roomCodeInput.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
     if (cleaned.length >= 4 && cleaned.length <= 6) {
       triggerFeedback("join");
-      router.push(`/party/${cleaned}`);
+      router.push(`/r/${cleaned}`);
     }
   };
 
@@ -424,7 +430,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 href={`/party?mood=${mood.slug}`}
                 className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/[0.04] hover:bg-[#ff6b2b]/20 border border-amber-500/20 hover:border-[#ff6b2b] text-sm text-zinc-200 transition"
               >
-                <span>{mood.emoji}</span>
+                <MoodIcon mood={mood.slug} className="w-4 h-4 text-[#ff6b2b]" />
                 <span className="font-semibold text-white">{mood.name}</span>
               </Link>
             ))}
@@ -432,29 +438,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
         </section>
 
         {/* 4. ERA TIME MACHINE (1930–2026) */}
-        <section className="space-y-3.5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <Disc3 className="w-4 h-4 text-amber-400" />
-              Era Time Machine (1930s–2026)
-            </h2>
-            <Link href="/discover" className="text-xs font-medium text-amber-300 hover:text-amber-200">
-              Scrub Eras Live →
-            </Link>
-          </div>
-          <div className="flex gap-2.5 overflow-x-auto pb-1">
-            {DECADES.map((dec) => (
-              <Link
-                key={dec.slug}
-                href={`/discover?decade=${dec.slug}`}
-                className="shrink-0 rounded-2xl px-4 py-3 bg-white/[0.04] hover:bg-white/[0.08] border border-amber-500/15 hover:border-[#ff6b2b] transition"
-              >
-                <p className="text-[11px] font-mono text-amber-300">{dec.label}</p>
-                <p className="text-sm font-semibold text-white mt-0.5">{dec.shortLabel}</p>
-              </Link>
-            ))}
-          </div>
-        </section>
+        <EraTimeMachine />
 
         {/* LOGGED-IN PERSONALIZATION ONLY */}
         {user && recentlyPlayed.length > 0 && (

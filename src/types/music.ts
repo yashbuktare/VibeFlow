@@ -206,6 +206,7 @@ export interface PartyParticipant {
   token: string;
   displayName: string;
   role: "host" | "guest";
+  isBanned?: boolean;
   isOnline: boolean;
   joinedAt: string;
   lastSeenAt: string;
@@ -218,19 +219,35 @@ export interface PartyReaction {
   createdAt: string;
 }
 
+export interface GuessEraState {
+  status: "idle" | "active" | "revealed";
+  questionTrackId: string | null;
+  questionTitle: string;
+  correctDecade: DecadeSlug | null;
+  options: DecadeSlug[];
+  guesses: Record<string, DecadeSlug>;
+  scores: Record<string, number>;
+  startedAt: string;
+}
+
 export interface PartySession {
   id: string;
   code: string;
   title: string;
   hostUserId: string | null;
+  hostToken?: string | null;
   hostName: string;
   mood: PartyMoodSlug;
+  occasion?: string;
+  status?: "active" | "ended";
   atmospherePrompt: string;
   isActive: boolean;
   isPlaying: boolean;
   currentTrack: Track | null;
   currentPositionSec: number;
   playbackMode: PartyPlaybackMode;
+  skipThresholdPct?: number;
+  crossfadeSec?: number;
   settings: {
     allowGuestAdd: boolean;
     allowGuestVote: boolean;
@@ -239,15 +256,20 @@ export interface PartySession {
   queue: PartyQueueItem[];
   participants: PartyParticipant[];
   reactions?: PartyReaction[];
+  currentDedication?: { message: string; fromName: string; trackTitle: string } | null;
+  skipVoters?: string[];
+  skipVotesCount?: number;
   antakshariMode?: boolean;
   antakshariLetter?: string;
   antakshariTurnName?: string;
   antakshariTurnStartedAt?: string;
   antakshariScores?: Record<string, number>;
+  guessEra?: GuessEraState;
   hostMusicProvider?: "youtube" | "spotify" | "apple" | "preview";
   mostSkippedTrack?: Track | null;
   mostSkippedCount?: number;
-  playedTracks?: Array<{ track: Track; votes: number; addedByName: string }>;
+  playedTracks?: Array<{ track: Track; votes: number; addedByName: string; addedAt?: string }>;
+  endedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -5,17 +5,20 @@ import { db } from "@/lib/db/repository";
 import { generatePartyQueue } from "@/lib/music/catalog";
 import { PARTY_MOODS } from "@/lib/music/taxonomy";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { sanitizePartyText } from "@/lib/security/profanity";
 import type { DecadeSlug, LanguageSlug, PartyMoodSlug } from "@/types/music";
 
 export async function GET() {
   const parties = await db.listActiveParties();
-  return NextResponse.json({ parties });
+  const safeParties = parties.map((p) => ({ ...p, hostToken: undefined }));
+  return NextResponse.json({ parties: safeParties });
 }
 
 const createPartySchema = z.object({
   title: z.string().min(2).max(80),
   hostName: z.string().min(1).max(60).optional(),
   mood: z.string(),
+  occasion: z.string().max(40).optional(),
   atmospherePrompt: z.string().max(200).optional(),
   language: z.string().optional(),
   decade: z.string().optional(),
@@ -36,6 +39,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid party configuration" }, { status: 400 });
   }
 
+  const titleCheck = sanitizePartyText(parsed.data.title, { maxLength: 80 });
+  const hostCheck = sanitizePartyText(parsed.data.hostName || "DJ Host", {
+    maxLength: 50,
+    fallback: "DJ Host",
+  });
+  if (titleCheck.rejected || hostCheck.rejected) {
+    return NextResponse.json(
+      { error: "Please keep room title and host name clean." },
+      { status: 400 }
+    );
+  }
+
   const user = await getCurrentUser();
   const moodMeta = PARTY_MOODS.find((m) => m.slug === parsed.data.mood) || PARTY_MOODS[0];
 
@@ -48,10 +63,11 @@ export async function POST(req: NextRequest) {
   });
 
   const party = await db.createPartySession({
-    title: parsed.data.title,
+    title: titleCheck.clean || "House Party",
     hostUserId: user?.id || null,
-    hostName: parsed.data.hostName?.trim() || user?.fullName || "DJ Host",
+    hostName: hostCheck.clean || user?.fullName || "DJ Host",
     mood: moodMeta.slug as PartyMoodSlug,
+    occasion: parsed.data.occasion || moodMeta.slug,
     atmospherePrompt: parsed.data.atmospherePrompt || moodMeta.description,
     playbackMode:
       parsed.data.playbackMode || (moodMeta.defaultHookMode ? "hook_drop" : "full"),
@@ -66,8 +82,10 @@ export async function POST(req: NextRequest) {
   }
   void db.recordGrowthMetric({
     event: "room_hosted",
-    hostKey: user?.id || parsed.data.hostName?.trim() || ip,
+    hostKey: user?.id || hostCheck.clean || ip,
   });
 
-  return NextResponse.json({ party }, { status: 201 });
+  const hostToken = party.hostToken || null;
+  const safeParty = { ...party, hostToken: undefined };
+  return NextResponse.json({ party: safeParty, hostToken }, { status: 201 });
 }

@@ -163,6 +163,7 @@ export function PersistentPlayer() {
     soundLab,
     updateSoundLab,
     applySoundLabPreset,
+    isPreviewFallback,
   } = usePlayer();
 
   const { isSongFavorited, toggleFavoriteSong, enabledOAuthProviders, refreshAuth, refreshLibrary } =
@@ -1187,7 +1188,7 @@ export function PersistentPlayer() {
             className="h-full transition-all duration-200"
             style={{
               width: `${progressPct}%`,
-              background: `linear-gradient(90deg, ${aura.accent}, #1ED760)`,
+              background: "linear-gradient(90deg, #ff6b2b, #f59e0b)",
             }}
           />
         </div>
@@ -1210,12 +1211,19 @@ export function PersistentPlayer() {
               </span>
             </button>
             <div className="min-w-0">
-              <button
-                onClick={() => setExpanded(true)}
-                className="block text-sm font-semibold text-white truncate hover:text-purple-300 text-left max-w-full"
-              >
-                {currentTrack.title}
-              </button>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  onClick={() => setExpanded(true)}
+                  className="block text-sm font-semibold text-white truncate hover:text-[#ff6b2b] text-left max-w-full"
+                >
+                  {currentTrack.title}
+                </button>
+                {isPreviewFallback && (
+                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[9px] font-black uppercase tracking-wider text-amber-300">
+                    30s Preview
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-1.5 min-w-0">
                 <Link
                   href={`/artist/${encodeURIComponent(currentTrack.artistId)}`}
@@ -1262,7 +1270,7 @@ export function PersistentPlayer() {
               </button>
               <button
                 onClick={togglePlay}
-                className="w-10 h-10 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-white flex items-center justify-center hover:scale-105 transition shadow-md shadow-purple-600/30"
+                className="w-10 h-10 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-black flex items-center justify-center hover:scale-105 transition shadow-md shadow-orange-600/30"
                 aria-label={isPlaying ? "Pause" : "Play"}
               >
                 {isPlaying ? (
@@ -1304,7 +1312,7 @@ export function PersistentPlayer() {
                 step={0.1}
                 value={currentTime}
                 onChange={(e) => seekTo(Number(e.target.value))}
-                className="w-full h-1 accent-purple-500 cursor-pointer"
+                className="w-full h-1 accent-[#ff6b2b] cursor-pointer"
                 aria-label="Seek"
               />
               <span className="text-[11px] font-mono text-zinc-400 w-9">
@@ -1333,7 +1341,7 @@ export function PersistentPlayer() {
             <button
               onClick={() => setQueueOpen(!isQueueOpen)}
               className={`p-2 rounded-full transition ${
-                isQueueOpen ? "bg-purple-600/25 text-purple-300" : "text-zinc-400 hover:text-white"
+                isQueueOpen ? "bg-[#ff6b2b]/25 text-[#ff6b2b]" : "text-zinc-400 hover:text-white"
               }`}
               aria-label="Toggle queue drawer"
             >
@@ -1354,7 +1362,7 @@ export function PersistentPlayer() {
                 step={0.02}
                 value={isMuted ? 0 : volume}
                 onChange={(e) => setVolume(Number(e.target.value))}
-                className="w-full h-1 accent-purple-500"
+                className="w-full h-1 accent-[#ff6b2b]"
                 aria-label="Volume"
               />
             </div>

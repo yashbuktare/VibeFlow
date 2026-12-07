@@ -40,9 +40,9 @@ export function AudioVisualizer({
       const barWidth = Math.max(2 * dpr, (canvas.width - barGap * (bars - 1)) / bars);
 
       const gradient = ctx.createLinearGradient(0, canvas.height, canvas.width, 0);
-      gradient.addColorStop(0, "#ec4899");
-      gradient.addColorStop(0.5, "#8b5cf6");
-      gradient.addColorStop(1, "#3b82f6");
+      gradient.addColorStop(0, "#ff6b2b");
+      gradient.addColorStop(0.5, "#f59e0b");
+      gradient.addColorStop(1, "#fde68a");
       ctx.fillStyle = gradient;
 
       const t = time * 0.004;

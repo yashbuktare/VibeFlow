@@ -32,7 +32,7 @@ export default function AlbumDetailPage() {
     return (
       <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-3">
         <h1 className="text-2xl font-bold text-white">Album Not Found</h1>
-        <Link href="/discover" className="text-purple-400 hover:underline text-sm">
+        <Link href="/discover" className="text-[#ff6b2b] hover:underline text-sm">
           Back to Discovery →
         </Link>
       </div>
@@ -51,13 +51,13 @@ export default function AlbumDetailPage() {
           className="w-44 h-44 sm:w-52 sm:h-52 rounded-3xl object-cover shadow-2xl border border-white/15"
         />
         <div className="space-y-3 text-center sm:text-left">
-          <span className="text-xs font-semibold uppercase tracking-widest text-purple-400">
+          <span className="text-xs font-semibold uppercase tracking-widest text-[#ff6b2b]">
             Album • {album.releaseYear} • {album.genre}
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-white">{album.title}</h1>
           <Link
             href={`/artist/${encodeURIComponent(album.artistId)}`}
-            className="text-lg text-zinc-300 hover:text-purple-300 font-medium block"
+            className="text-lg text-zinc-300 hover:text-[#ff6b2b] font-medium block"
           >
             {album.artistName}
           </Link>
@@ -67,7 +67,7 @@ export default function AlbumDetailPage() {
             {tracks.length > 0 && (
               <button
                 onClick={() => playTrack(tracks[0], tracks, `album:${album.title}`)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-semibold text-white"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-sm font-black text-black"
               >
                 <Play className="w-4 h-4 fill-current" />
                 Play Album
@@ -77,7 +77,7 @@ export default function AlbumDetailPage() {
               onClick={() => void toggleFavoriteAlbum(album)}
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm border transition ${
                 saved
-                  ? "bg-pink-500/20 border-pink-500/40 text-pink-200"
+                  ? "bg-[#ff6b2b]/20 border-[#ff6b2b]/40 text-amber-200"
                   : "bg-white/5 border-white/10 text-zinc-200 hover:bg-white/10"
               }`}
             >

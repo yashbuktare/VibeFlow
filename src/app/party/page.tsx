@@ -23,6 +23,8 @@ import {
   type SavedRoomTemplate,
 } from "@/lib/retention/badgesAndHistory";
 import { triggerFeedback } from "@/lib/audio/feedback";
+import { trackGrowthEvent } from "@/lib/analytics/posthogClient";
+import { MoodIcon } from "@/components/icons/MoodIcon";
 import { useAuth } from "@/context/AuthContext";
 import type { PartyMoodSlug, PartySession } from "@/types/music";
 
@@ -88,6 +90,10 @@ function PartyHubContent() {
         setError(data.error || "Could not create party session.");
         return;
       }
+      if (data.hostToken && data.party?.code) {
+        localStorage.setItem(`vibeflow_host_token_${data.party.code}`, data.hostToken);
+      }
+      trackGrowthEvent("room_created", { mood: selectedMood });
       router.push(`/party/${data.party.code}`);
     } catch {
       setError("Network error while creating party room.");
@@ -98,9 +104,9 @@ function PartyHubContent() {
 
   const handleJoinCode = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = joinCode.trim().toUpperCase();
+    const cleaned = joinCode.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
     if (!cleaned) return;
-    router.push(`/party/${cleaned}`);
+    router.push(`/r/${cleaned}`);
   };
 
   return (
@@ -108,8 +114,8 @@ function PartyHubContent() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div className="space-y-3 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pink-500/15 border border-pink-500/30 text-xs font-semibold text-pink-300">
-            <Radio className="w-3.5 h-3.5 animate-pulse" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#ff6b2b]/15 border border-[#ff6b2b]/35 text-xs font-semibold text-amber-200">
+            <Radio className="w-3.5 h-3.5 animate-pulse text-[#ff6b2b]" />
             Collaborative No-Aux Party Mode
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
@@ -132,7 +138,7 @@ function PartyHubContent() {
             onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
             placeholder="Enter 6-digit Room Code"
             maxLength={10}
-            className="bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder:text-zinc-500 placeholder:normal-case placeholder:tracking-normal focus:outline-none focus:border-purple-500 w-full sm:w-56"
+            className="bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm font-mono uppercase tracking-widest text-white placeholder:text-zinc-500 placeholder:normal-case placeholder:tracking-normal focus:outline-none focus:border-[#ff6b2b] w-full sm:w-56"
           />
           <button
             type="submit"
@@ -152,13 +158,13 @@ function PartyHubContent() {
             </div>
           )}
 
-          {/* Step 1: Select Mood */}
+          {/* Step 1: Select Mood / Occasion Pack */}
           <div className="space-y-3">
             <label className="text-sm font-semibold text-white flex items-center gap-2">
-              <Flame className="w-4 h-4 text-pink-400" />
-              1. Choose Party Mood
+              <Flame className="w-4 h-4 text-[#ff6b2b]" />
+              1. Choose Party Mood or Occasion Pack
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {PARTY_MOODS.map((mood) => {
                 const active = selectedMood === mood.slug;
                 return (
@@ -176,8 +182,8 @@ function PartyHubContent() {
                         : "bg-white/[0.03] border-white/10 hover:bg-white/[0.07]"
                     }`}
                   >
-                    <div className="text-xl">{mood.emoji}</div>
-                    <div className="text-xs font-bold text-white mt-1.5">{mood.name}</div>
+                    <MoodIcon mood={mood.slug} className="w-5 h-5 text-[#ff6b2b]" />
+                    <div className="text-xs font-bold text-white mt-2">{mood.name}</div>
                     <div className="text-[10px] text-zinc-400 mt-0.5">{mood.energy}</div>
                   </button>
                 );
@@ -277,11 +283,11 @@ function PartyHubContent() {
                 }
                 className={`w-full rounded-xl px-3 py-3 text-sm font-semibold border flex items-center justify-center gap-2 transition ${
                   playbackMode === "hook_drop"
-                    ? "bg-purple-600/25 border-purple-500 text-purple-200"
+                    ? "bg-[#ff6b2b]/20 border-[#ff6b2b] text-amber-200"
                     : "bg-white/5 border-white/10 text-zinc-300"
                 }`}
               >
-                <Zap className="w-4 h-4 text-pink-400" />
+                <Zap className="w-4 h-4 text-[#ff6b2b]" />
                 {playbackMode === "hook_drop" ? "Hook / Drop Mode" : "Standard Playback"}
               </button>
             </div>
@@ -362,7 +368,7 @@ function PartyHubContent() {
           <div className="glass-panel rounded-3xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Users className="w-4 h-4 text-purple-400" />
+                <Users className="w-4 h-4 text-[#ff6b2b]" />
                 Active Party Rooms
               </h2>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
@@ -386,21 +392,21 @@ function PartyHubContent() {
                     className="block rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 p-4 transition group"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#ff6b2b]/20 text-amber-300">
                         {party.code}
                       </span>
                       <span className="text-xs text-zinc-400">
                         {party.participants.length} joined • {party.queue.length} queued
                       </span>
                     </div>
-                    <h3 className="text-sm font-bold text-white mt-2 group-hover:text-purple-300">
+                    <h3 className="text-sm font-bold text-white mt-2 group-hover:text-[#ff6b2b]">
                       {party.title}
                     </h3>
                     <p className="text-xs text-zinc-400 mt-0.5">
                       Host: {party.hostName} • {party.mood}
                     </p>
                     {party.currentTrack && (
-                      <p className="text-xs text-pink-300 mt-2 truncate flex items-center gap-1">
+                      <p className="text-xs text-amber-300 mt-2 truncate flex items-center gap-1">
                         <ArrowRight className="w-3 h-3" /> Now: {party.currentTrack.title}
                       </p>
                     )}

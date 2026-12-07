@@ -4,6 +4,7 @@ import { searchItunesTracks } from "@/lib/music/itunes";
 import { searchSpotifyTracks } from "@/lib/music/spotify";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import { dedupeTracksGlobal } from "@/lib/music/metadataUtils";
+import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
 import type {
   DecadeSlug,
   FavoriteItem,
@@ -56,7 +57,11 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
     ? LANGUAGES.find((l) => l.slug === filters.language)
     : undefined;
 
-  if (filters.query?.trim()) terms.push(filters.query.trim());
+  if (filters.query?.trim()) {
+    const rawQ = filters.query.trim();
+    const expanded = hasNonLatinScript(rawQ) ? transliterateToRoman(rawQ) : rawQ;
+    terms.push(expanded);
+  }
   if (langMeta) {
     const baseSeedIdx = pageIdx * 3;
     terms.push(

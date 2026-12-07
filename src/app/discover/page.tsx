@@ -62,7 +62,15 @@ function DiscoverContent() {
   }, [tracks]);
 
   useEffect(() => {
-    if (decade) recordEraExplored(decade);
+    if (decade) {
+      recordEraExplored(decade);
+      document.documentElement.dataset.era = decade;
+    } else {
+      delete document.documentElement.dataset.era;
+    }
+    return () => {
+      delete document.documentElement.dataset.era;
+    };
   }, [decade]);
 
   const activeDecadeIdx = decade ? DECADES.findIndex((d) => d.slug === decade) : -1;
@@ -153,12 +161,12 @@ function DiscoverContent() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-purple-400 mb-2">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#ff6b2b] mb-2">
             <Compass className="w-4 h-4" />
-            1930s–2026 Cinema & Music Explorer
+            1930s–2026 Cinema &amp; Music Explorer
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-white">
-            Discover by Era, Language & Genre
+            Discover by Era, Language &amp; Genre
           </h1>
         </div>
 
@@ -166,7 +174,7 @@ function DiscoverContent() {
           {tracks.length > 0 && (
             <button
               onClick={() => playTrack(tracks[0], tracks, "discover")}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-semibold text-white hover:opacity-95 transition"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-sm font-black text-black transition"
             >
               <Play className="w-4 h-4 fill-current" />
               Play All ({tracks.length})
@@ -176,7 +184,7 @@ function DiscoverContent() {
             onClick={() => void handleSmartPlaylist()}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-sm font-medium text-white transition"
           >
-            <Wand2 className="w-4 h-4 text-purple-300" />
+            <Wand2 className="w-4 h-4 text-amber-300" />
             Save Smart Mix
           </button>
         </div>

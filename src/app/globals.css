@@ -99,6 +99,36 @@ html[data-theme="light"] .bg-black.text-white {
   color: #ffffff;
 }
 
+/* Era Time Machine UI Re-Skins */
+html[data-era="1930-1959"] body,
+html[data-era="1960-1969"] body {
+  background-color: #15110c;
+  background-image: radial-gradient(circle at 50% 20%, rgba(217, 160, 91, 0.14), transparent 65%);
+  filter: sepia(0.24) contrast(1.04);
+}
+
+html[data-era="1970-1979"] body {
+  background-color: #140b09;
+  background-image: radial-gradient(circle at 20% 20%, rgba(255, 107, 43, 0.22), transparent 55%),
+    radial-gradient(circle at 80% 75%, rgba(245, 158, 11, 0.16), transparent 55%);
+}
+
+html[data-era="1980-1989"] body {
+  background-color: #130911;
+  background-image: radial-gradient(circle at 50% 10%, rgba(244, 63, 94, 0.22), transparent 60%);
+}
+
+html[data-era="1990-1999"] body {
+  background-color: #0e1013;
+  background-image: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, transparent 40%);
+}
+
+html[data-era="2000-2009"] body {
+  background-color: #0b0e14;
+  background-image: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.14), transparent 60%);
+}
+
+
 html[data-theme="light"] .text-zinc-300,
 html[data-theme="light"] .text-zinc-400 {
   color: #57534e;

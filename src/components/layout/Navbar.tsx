@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Sun,
   User,
   X,
@@ -56,6 +57,7 @@ export function Navbar() {
     { href: "/party", label: "Party Mode", icon: Radio, highlight: true },
     { href: "/search", label: "Search", icon: Search },
     { href: "/library", label: "Library", icon: Library },
+    { href: "/pricing", label: "Pricing", icon: Sparkles },
   ];
 
   if (user?.role === "admin") {
@@ -118,7 +120,7 @@ export function Navbar() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search songs, artists, 90s..."
-              className="w-56 xl:w-64 pl-9 pr-3 py-1.5 rounded-full bg-white/5 border border-white/10 focus:border-purple-500/60 focus:outline-none text-sm text-white placeholder:text-zinc-500 transition"
+              className="w-56 xl:w-64 pl-9 pr-3 py-1.5 rounded-full bg-white/5 border border-white/10 focus:border-[#ff6b2b]/60 focus:outline-none text-sm text-white placeholder:text-zinc-500 transition"
             />
           </form>
 

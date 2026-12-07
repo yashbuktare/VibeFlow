@@ -1,52 +1,10 @@
 import { hasNonLatinScript, transliterateToRoman } from "@/lib/music/transliterate";
-import type { PartyQueueItem, PartyReaction, PartySession, Track } from "@/types/music";
-
-export interface RoomRuntimeOverlay {
-  reactions: PartyReaction[];
-  currentDedication: { message: string; fromName: string; trackTitle: string } | null;
-  queueDedications: Record<string, string>;
-  skipVoters: string[];
-  antakshariMode: boolean;
-  antakshariLetter: string;
-  antakshariTurnName: string;
-  antakshariTurnStartedAt: string;
-  antakshariScores: Record<string, number>;
-  hostMusicProvider: "youtube" | "spotify" | "apple" | "preview";
-  mostSkippedTrack: Track | null;
-  mostSkippedCount: number;
-  playedTracks: Array<{ track: Track; votes: number; addedByName: string }>;
-}
-
-const roomOverlays = new Map<string, RoomRuntimeOverlay>();
-
-export function getRoomOverlay(code: string): RoomRuntimeOverlay {
-  const key = code.toUpperCase();
-  let ov = roomOverlays.get(key);
-  if (!ov) {
-    ov = {
-      reactions: [],
-      currentDedication: null,
-      queueDedications: {},
-      skipVoters: [],
-      antakshariMode: false,
-      antakshariLetter: "A",
-      antakshariTurnName: "Anyone",
-      antakshariTurnStartedAt: new Date().toISOString(),
-      antakshariScores: {},
-      hostMusicProvider: "youtube",
-      mostSkippedTrack: null,
-      mostSkippedCount: 0,
-      playedTracks: [],
-    };
-    roomOverlays.set(key, ov);
-  }
-  const cutoff = Date.now() - 12_000;
-  ov.reactions = ov.reactions.filter((r) => new Date(r.createdAt).getTime() >= cutoff);
-  return ov;
-}
+import { DECADES } from "@/lib/music/taxonomy";
+import type { DecadeSlug, GuessEraState, PartyQueueItem, Track } from "@/types/music";
 
 /**
- * Extracts starting/ending letter in Roman form (transliterating Devanagari/Indic titles cleanly).
+ * Extracts normalized Roman-alphabet letters from track titles
+ * (transliterating Devanagari / regional scripts cleanly for Antakshari).
  */
 function toComparableLatin(title: string): string {
   const cleaned = title
@@ -68,8 +26,8 @@ export function extractNextAntakshariLetter(title: string): string {
 }
 
 /**
- * Fair-queue round-robin ordering: prioritizes higher net votes while avoiding
- * back-to-back tracks from the same guest when other guests have queued songs.
+ * Fair-queue round-robin ordering: respects higher net votes while avoiding
+ * back-to-back tracks from the same guest when multiple guests have queued songs.
  */
 export function sortFairQueue(items: PartyQueueItem[]): PartyQueueItem[] {
   if (items.length <= 2) {
@@ -81,7 +39,6 @@ export function sortFairQueue(items: PartyQueueItem[]): PartyQueueItem[] {
 
   while (pool.length > 0) {
     const lastAuthor = result[result.length - 1]?.addedByName;
-    // Prefer an item from a different contributor if votes are within 1 of top remaining
     const topVotes = pool[0].votesCount;
     const fairIdx = pool.findIndex(
       (item) => item.addedByName !== lastAuthor && item.votesCount >= topVotes - 1
@@ -92,33 +49,35 @@ export function sortFairQueue(items: PartyQueueItem[]): PartyQueueItem[] {
   return result;
 }
 
-export function mergeOverlayIntoParty(party: PartySession): PartySession & {
-  currentDedication: RoomRuntimeOverlay["currentDedication"];
-  skipVotesCount: number;
-} {
-  const ov = getRoomOverlay(party.code);
-  const currentLetter = party.currentTrack
-    ? extractNextAntakshariLetter(party.currentTrack.title)
-    : ov.antakshariLetter;
-  const fairQueue = sortFairQueue(party.queue).map((item) => ({
-    ...item,
-    dedication: item.dedication || ov.queueDedications[item.track.id],
-  }));
+/**
+ * Computes active-guest skip threshold (defaults to 40% of active non-banned guests, minimum 2 unless solo).
+ */
+export function getSkipThreshold(activeGuestCount: number, thresholdPct = 40): number {
+  const clampedCount = Math.max(1, activeGuestCount);
+  if (clampedCount === 1) return 1;
+  const pct = Math.min(90, Math.max(20, thresholdPct || 40));
+  return Math.max(2, Math.ceil((clampedCount * pct) / 100));
+}
 
+export function createGuessEraQuestion(
+  track: Track,
+  prevScores: Record<string, number> = {}
+): GuessEraState {
+  const allSlugs = DECADES.map((d) => d.slug);
+  const correct: DecadeSlug = track.decade || "2010-2019";
+  const distractors = allSlugs
+    .filter((s) => s !== correct)
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 3);
+  const options = [correct, ...distractors].sort((a, b) => a.localeCompare(b));
   return {
-    ...party,
-    queue: fairQueue,
-    reactions: ov.reactions,
-    antakshariMode: ov.antakshariMode,
-    antakshariLetter: currentLetter,
-    antakshariTurnName: ov.antakshariTurnName,
-    antakshariTurnStartedAt: ov.antakshariTurnStartedAt,
-    antakshariScores: ov.antakshariScores,
-    hostMusicProvider: ov.hostMusicProvider,
-    mostSkippedTrack: ov.mostSkippedTrack,
-    mostSkippedCount: ov.mostSkippedCount,
-    playedTracks: ov.playedTracks,
-    currentDedication: ov.currentDedication,
-    skipVotesCount: ov.skipVoters.length,
+    status: "active",
+    questionTrackId: track.id,
+    questionTitle: `${track.title} — ${track.artistName}`,
+    correctDecade: correct,
+    options,
+    guesses: {},
+    scores: prevScores,
+    startedAt: new Date().toISOString(),
   };
 }

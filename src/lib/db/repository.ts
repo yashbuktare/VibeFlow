@@ -2,14 +2,23 @@ import crypto from "crypto";
 import { env, isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { readLocalStore, writeLocalStore } from "@/lib/db/local-store";
+import {
+  createGuessEraQuestion,
+  extractNextAntakshariLetter,
+  getSkipThreshold,
+  sortFairQueue,
+} from "@/lib/party/partyEngine";
 import type {
   AlbumSummary,
   ApiUsageLog,
+  DecadeSlug,
   FavoriteItem,
+  GuessEraState,
   ListeningHistoryEntry,
   PartyMoodSlug,
   PartyPlaybackMode,
   PartyQueueItem,
+  PartyReaction,
   PartySession,
   PlaybackErrorLog,
   Track,
@@ -524,14 +533,17 @@ export const db = {
     hostUserId: string | null;
     hostName: string;
     mood: PartyMoodSlug;
+    occasion?: string;
     atmospherePrompt: string;
     playbackMode: PartyPlaybackMode;
     initialTracks: Track[];
   }): Promise<PartySession> {
     const code = generatePartyCode();
+    const hostToken = `host-${crypto.randomBytes(12).toString("hex")}`;
     const now = new Date().toISOString();
     const firstTrack = input.initialTracks[0] || null;
     const remainingTracks = input.initialTracks.slice(1);
+    const occasion = input.occasion || input.mood;
 
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
@@ -543,6 +555,12 @@ export const db = {
           host_user_id: input.hostUserId,
           host_name: input.hostName,
           mood: input.mood,
+          occasion,
+          status: "active",
+          host_token: hostToken,
+          host_music_provider: "youtube",
+          skip_threshold_pct: 40,
+          crossfade_sec: 4,
           atmosphere_prompt: input.atmospherePrompt,
           is_active: true,
           is_playing: Boolean(firstTrack),
@@ -556,11 +574,38 @@ export const db = {
         .select("*")
         .single();
 
-      if (!error && sessionRow) {
+      // Fallback insert if V2 columns aren't migrated yet on remote Supabase
+      const resolvedRow =
+        !error && sessionRow
+          ? sessionRow
+          : (
+              await admin
+                .from("party_sessions")
+                .insert({
+                  code,
+                  title: input.title,
+                  host_user_id: input.hostUserId,
+                  host_name: input.hostName,
+                  mood: input.mood,
+                  atmosphere_prompt: input.atmospherePrompt,
+                  is_active: true,
+                  is_playing: Boolean(firstTrack),
+                  current_song: firstTrack,
+                  current_position_sec:
+                    firstTrack && input.playbackMode === "hook_drop"
+                      ? firstTrack.hookStartSec
+                      : 0,
+                  playback_mode: input.playbackMode,
+                })
+                .select("*")
+                .single()
+            ).data;
+
+      if (resolvedRow) {
         if (remainingTracks.length > 0) {
           await admin.from("shared_queues").insert(
             remainingTracks.map((t, i) => ({
-              session_id: sessionRow.id,
+              session_id: resolvedRow.id,
               song_snapshot: t,
               added_by_user_id: input.hostUserId,
               added_by_name: input.hostName,
@@ -571,14 +616,14 @@ export const db = {
           );
         }
         await admin.from("party_participants").insert({
-          session_id: sessionRow.id,
+          session_id: resolvedRow.id,
           user_id: input.hostUserId,
-          participant_token: input.hostUserId || `host-${code}`,
+          participant_token: hostToken,
           display_name: input.hostName,
           role: "host",
         });
         const hydrated = await this.getPartyByCode(code);
-        if (hydrated) return hydrated;
+        if (hydrated) return { ...hydrated, hostToken };
       }
     }
 
@@ -595,6 +640,8 @@ export const db = {
       position: i,
       createdAt: now,
       voters: [],
+      skipVoters: [],
+      skipVotes: 0,
     }));
 
     const party: PartySession = {
@@ -602,8 +649,11 @@ export const db = {
       code,
       title: input.title,
       hostUserId: input.hostUserId,
+      hostToken,
       hostName: input.hostName,
       mood: input.mood,
+      occasion,
+      status: "active",
       atmospherePrompt: input.atmospherePrompt,
       isActive: true,
       isPlaying: Boolean(firstTrack),
@@ -613,6 +663,9 @@ export const db = {
           ? firstTrack.hookStartSec
           : 0,
       playbackMode: input.playbackMode,
+      skipThresholdPct: 40,
+      crossfadeSec: 4,
+      hostMusicProvider: "youtube",
       settings: {
         allowGuestAdd: true,
         allowGuestVote: true,
@@ -623,14 +676,39 @@ export const db = {
         {
           id: `pp-${crypto.randomUUID()}`,
           sessionId,
-          token: input.hostUserId || `host-${code}`,
+          token: hostToken,
           displayName: input.hostName,
           role: "host",
+          isBanned: false,
           isOnline: true,
           joinedAt: now,
           lastSeenAt: now,
         },
       ],
+      reactions: [],
+      currentDedication: null,
+      skipVoters: [],
+      skipVotesCount: 0,
+      antakshariMode: false,
+      antakshariLetter: firstTrack ? extractNextAntakshariLetter(firstTrack.title) : "A",
+      antakshariTurnName: "Anyone",
+      antakshariTurnStartedAt: now,
+      antakshariScores: {},
+      guessEra: {
+        status: "idle",
+        questionTrackId: null,
+        questionTitle: "",
+        correctDecade: null,
+        options: [],
+        guesses: {},
+        scores: {},
+        startedAt: now,
+      },
+      playedTracks: firstTrack
+        ? [{ track: firstTrack, votes: 1, addedByName: input.hostName, addedAt: now }]
+        : [],
+      mostSkippedTrack: null,
+      mostSkippedCount: 0,
       createdAt: now,
       updatedAt: now,
     };
@@ -651,7 +729,15 @@ export const db = {
         .maybeSingle();
       if (!session) return null;
 
-      const [{ data: queueRows }, { data: partRows }, { data: voteRows }] = await Promise.all([
+      const cutoffIso = new Date(Date.now() - 18_000).toISOString();
+      const [
+        { data: queueRows },
+        { data: playedRows },
+        { data: partRows },
+        { data: voteRows },
+        { data: reactionRows },
+        { data: gameRows },
+      ] = await Promise.all([
         admin
           .from("shared_queues")
           .select("*")
@@ -660,6 +746,13 @@ export const db = {
           .order("votes_count", { ascending: false })
           .order("position", { ascending: true }),
         admin
+          .from("shared_queues")
+          .select("*")
+          .eq("session_id", session.id)
+          .in("status", ["played", "skipped"])
+          .order("created_at", { ascending: false })
+          .limit(60),
+        admin
           .from("party_participants")
           .select("*")
           .eq("session_id", session.id)
@@ -667,6 +760,17 @@ export const db = {
         admin
           .from("votes")
           .select("queue_item_id, voter_identifier")
+          .eq("session_id", session.id),
+        admin
+          .from("reactions")
+          .select("*")
+          .eq("session_id", session.id)
+          .gte("created_at", cutoffIso)
+          .order("created_at", { ascending: true })
+          .limit(24),
+        admin
+          .from("games")
+          .select("*")
           .eq("session_id", session.id),
       ]);
 
@@ -677,25 +781,19 @@ export const db = {
         voterMap.set(v.queue_item_id, list);
       }
 
-      return {
-        id: session.id,
-        code: session.code,
-        title: session.title,
-        hostUserId: session.host_user_id,
-        hostName: session.host_name,
-        mood: session.mood,
-        atmospherePrompt: session.atmosphere_prompt || "",
-        isActive: session.is_active,
-        isPlaying: session.is_playing,
-        currentTrack: session.current_song as Track | null,
-        currentPositionSec: session.current_position_sec || 0,
-        playbackMode: session.playback_mode,
-        settings: session.settings || {
-          allowGuestAdd: true,
-          allowGuestVote: true,
-          allowGuestSkip: false,
-        },
-        queue: (queueRows || []).map((q) => ({
+      const rawSettings = (session.settings || {}) as Record<string, unknown>;
+      const antakshariGame = (gameRows || []).find((g) => g.game_type === "antakshari");
+      const guessEraGame = (gameRows || []).find((g) => g.game_type === "guess_era");
+
+      const antState = (antakshariGame?.state || rawSettings._antakshari || {}) as Record<string, unknown>;
+      const skipVoters = Array.isArray(rawSettings._skipVoters)
+        ? (rawSettings._skipVoters as string[])
+        : [];
+      const currentDedication =
+        (rawSettings._currentDedication as PartySession["currentDedication"]) || null;
+
+      const mappedQueue: PartyQueueItem[] = sortFairQueue(
+        (queueRows || []).map((q) => ({
           id: q.id,
           sessionId: q.session_id,
           track: q.song_snapshot as Track,
@@ -706,17 +804,87 @@ export const db = {
           position: q.position,
           createdAt: q.created_at,
           voters: voterMap.get(q.id) || [],
-        })),
+          dedication: (q.dedication as string | null) || undefined,
+          skipVotes: Number(q.skip_votes_count || 0),
+        }))
+      );
+
+      const currentTrack = session.current_song as Track | null;
+      const skippedRows = (playedRows || []).filter((r) => r.status === "skipped");
+      const mostSkippedRow = [...skippedRows].sort(
+        (a, b) => Number(b.skip_votes_count || 0) - Number(a.skip_votes_count || 0)
+      )[0];
+
+      return {
+        id: session.id,
+        code: session.code,
+        title: session.title,
+        hostUserId: session.host_user_id,
+        hostToken: session.host_token || null,
+        hostName: session.host_name,
+        mood: session.mood,
+        occasion: session.occasion || session.mood,
+        status: session.status || (session.is_active ? "active" : "ended"),
+        atmospherePrompt: session.atmosphere_prompt || "",
+        isActive: session.is_active,
+        isPlaying: session.is_playing,
+        currentTrack,
+        currentPositionSec: session.current_position_sec || 0,
+        playbackMode: session.playback_mode,
+        skipThresholdPct: Number(session.skip_threshold_pct || 40),
+        crossfadeSec: Number(session.crossfade_sec ?? 4),
+        hostMusicProvider: session.host_music_provider || "youtube",
+        settings: {
+          allowGuestAdd: Boolean(rawSettings.allowGuestAdd ?? true),
+          allowGuestVote: Boolean(rawSettings.allowGuestVote ?? true),
+          allowGuestSkip: Boolean(rawSettings.allowGuestSkip ?? false),
+        },
+        queue: mappedQueue,
         participants: (partRows || []).map((p) => ({
           id: p.id,
           sessionId: p.session_id,
           token: p.participant_token,
           displayName: p.display_name,
           role: p.role,
+          isBanned: Boolean(p.is_banned),
           isOnline: p.is_online,
           joinedAt: p.joined_at,
           lastSeenAt: p.last_seen_at,
         })),
+        reactions: (reactionRows || []).map((r) => ({
+          id: r.id,
+          emoji: r.emoji,
+          senderName: r.sender_name,
+          createdAt: r.created_at,
+        })),
+        currentDedication,
+        skipVoters,
+        skipVotesCount: skipVoters.length,
+        antakshariMode: antakshariGame
+          ? antakshariGame.status === "active"
+          : Boolean(antState.active),
+        antakshariLetter:
+          (antState.letter as string) ||
+          (currentTrack ? extractNextAntakshariLetter(currentTrack.title) : "A"),
+        antakshariTurnName: (antState.turnName as string) || "Anyone",
+        antakshariTurnStartedAt:
+          (antState.turnStartedAt as string) || session.updated_at,
+        antakshariScores: (antState.scores as Record<string, number>) || {},
+        guessEra: (guessEraGame?.state as GuessEraState) || (rawSettings._guessEra as GuessEraState) || undefined,
+        mostSkippedTrack:
+          (rawSettings._mostSkippedTrack as Track | null) ||
+          (mostSkippedRow?.song_snapshot as Track | undefined) ||
+          null,
+        mostSkippedCount:
+          Number(rawSettings._mostSkippedCount || 0) ||
+          Number(mostSkippedRow?.skip_votes_count || 0),
+        playedTracks: (playedRows || []).map((r) => ({
+          track: r.song_snapshot as Track,
+          votes: r.votes_count,
+          addedByName: r.added_by_name,
+          addedAt: r.created_at,
+        })),
+        endedAt: session.ended_at || null,
         createdAt: session.created_at,
         updatedAt: session.updated_at,
       };
@@ -725,13 +893,22 @@ export const db = {
     const store = readLocalStore();
     const party = store.parties.find((p) => p.code === cleanCode);
     if (!party) return null;
-    party.queue.sort((a, b) => b.votesCount - a.votesCount || a.position - b.position);
+    const cutoff = Date.now() - 18_000;
+    party.reactions = (party.reactions || []).filter(
+      (r) => new Date(r.createdAt).getTime() >= cutoff
+    );
+    party.queue = sortFairQueue(party.queue);
+    party.skipVotesCount = (party.skipVoters || []).length;
     return party;
   },
 
   async joinParty(code: string, token: string, displayName: string): Promise<PartySession | null> {
     const party = await this.getPartyByCode(code);
     if (!party) return null;
+    const existingMember = party.participants.find((p) => p.token === token);
+    if (existingMember?.isBanned) {
+      throw new Error("BANNED_FROM_ROOM");
+    }
     const now = new Date().toISOString();
 
     const admin = createSupabaseAdminClient();
@@ -741,7 +918,7 @@ export const db = {
           session_id: party.id,
           participant_token: token,
           display_name: displayName,
-          role: "guest",
+          role: existingMember?.role || "guest",
           is_online: true,
           last_seen_at: now,
         },
@@ -765,6 +942,7 @@ export const db = {
         token,
         displayName,
         role: "guest",
+        isBanned: false,
         isOnline: true,
         joinedAt: now,
         lastSeenAt: now,
@@ -779,23 +957,47 @@ export const db = {
     code: string,
     track: Track,
     addedByName: string,
-    addedByUserId: string | null
+    addedByUserId: string | null,
+    dedication?: string
   ): Promise<PartySession | null> {
     const party = await this.getPartyByCode(code);
     if (!party) return null;
     const now = new Date().toISOString();
+    const cleanDedication = dedication?.trim().slice(0, 120) || undefined;
 
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
-      await admin.from("shared_queues").insert({
+      const insertRes = await admin.from("shared_queues").insert({
         session_id: party.id,
         song_snapshot: track,
         added_by_user_id: addedByUserId,
         added_by_name: addedByName,
+        dedication: cleanDedication || null,
         status: "queued",
         votes_count: 1,
         position: party.queue.length + 1,
       });
+      if (insertRes.error) {
+        await admin.from("shared_queues").insert({
+          session_id: party.id,
+          song_snapshot: track,
+          added_by_user_id: addedByUserId,
+          added_by_name: addedByName,
+          status: "queued",
+          votes_count: 1,
+          position: party.queue.length + 1,
+        });
+      }
+
+      if (!party.currentTrack && cleanDedication) {
+        await this.updateSessionInternalSettings(admin, party.id, {
+          _currentDedication: {
+            message: cleanDedication,
+            fromName: addedByName,
+            trackTitle: track.title,
+          },
+        });
+      }
       await admin.from("party_sessions").update({ updated_at: now }).eq("id", party.id);
       return this.getPartyByCode(code);
     }
@@ -807,6 +1009,11 @@ export const db = {
     if (!target.currentTrack) {
       target.currentTrack = track;
       target.isPlaying = true;
+      target.currentDedication = cleanDedication
+        ? { message: cleanDedication, fromName: addedByName, trackTitle: track.title }
+        : null;
+      target.playedTracks = target.playedTracks || [];
+      target.playedTracks.unshift({ track, votes: 1, addedByName, addedAt: now });
     } else {
       target.queue.push({
         id: `pq-${crypto.randomUUID()}`,
@@ -819,11 +1026,31 @@ export const db = {
         position: target.queue.length + 1,
         createdAt: now,
         voters: [],
+        dedication: cleanDedication,
+        skipVoters: [],
+        skipVotes: 0,
       });
     }
     target.updatedAt = now;
     writeLocalStore(store);
     return this.getPartyByCode(code);
+  },
+
+  async updateSessionInternalSettings(
+    admin: NonNullable<ReturnType<typeof createSupabaseAdminClient>>,
+    sessionId: string,
+    patch: Record<string, unknown>
+  ) {
+    const { data } = await admin
+      .from("party_sessions")
+      .select("settings")
+      .eq("id", sessionId)
+      .single();
+    const merged = { ...((data?.settings as Record<string, unknown>) || {}), ...patch };
+    await admin
+      .from("party_sessions")
+      .update({ settings: merged, updated_at: new Date().toISOString() })
+      .eq("id", sessionId);
   },
 
   async votePartyQueueItem(
@@ -860,7 +1087,7 @@ export const db = {
           } else {
             await admin
               .from("votes")
-              .update({ vote_value: delta })
+              .update({ vote_value: delta, vote_type: delta === 1 ? "up" : "down" })
               .eq("id", existingVote.id);
             countDelta = delta * 2;
           }
@@ -870,6 +1097,7 @@ export const db = {
             session_id: party.id,
             voter_identifier: voterToken,
             vote_value: delta,
+            vote_type: delta === 1 ? "up" : "down",
           });
         }
         await admin
@@ -902,6 +1130,353 @@ export const db = {
       item.voters.push(voteKey);
     }
     target.updatedAt = now;
+    writeLocalStore(store);
+    return this.getPartyByCode(code);
+  },
+
+  async addPartyReaction(
+    code: string,
+    emoji: string,
+    senderName: string,
+    voterToken: string
+  ): Promise<PartySession | null> {
+    const party = await this.getPartyByCode(code);
+    if (!party) return null;
+    const cleanEmoji = emoji.slice(0, 8) || "🔥";
+    const now = new Date().toISOString();
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      await admin.from("reactions").insert({
+        session_id: party.id,
+        voter_identifier: voterToken,
+        sender_name: senderName,
+        emoji: cleanEmoji,
+      });
+      return this.getPartyByCode(code);
+    }
+
+    const store = readLocalStore();
+    const target = store.parties.find((p) => p.code === party.code);
+    if (!target) return null;
+    const nextReaction: PartyReaction = {
+      id: `rx-${crypto.randomUUID()}`,
+      emoji: cleanEmoji,
+      senderName,
+      createdAt: now,
+    };
+    target.reactions = [...(target.reactions || []), nextReaction].slice(-24);
+    writeLocalStore(store);
+    return this.getPartyByCode(code);
+  },
+
+  async voteSkipTrack(code: string, voterToken: string): Promise<{
+    party: PartySession | null;
+    skipped: boolean;
+  }> {
+    const party = await this.getPartyByCode(code);
+    if (!party) return { party: null, skipped: false };
+
+    const activeGuests = party.participants.filter((p) => !p.isBanned && p.isOnline).length;
+    const threshold = getSkipThreshold(activeGuests, party.skipThresholdPct || 40);
+    const currentSkipVoters = new Set(party.skipVoters || []);
+    currentSkipVoters.add(voterToken);
+    const updatedVoters = [...currentSkipVoters];
+    const shouldSkip = updatedVoters.length >= threshold;
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      if (shouldSkip) {
+        const current = party.currentTrack;
+        const prevMostCount = Number(party.mostSkippedCount || 0);
+        await this.updateSessionInternalSettings(admin, party.id, {
+          _skipVoters: [],
+          ...(current && updatedVoters.length >= prevMostCount
+            ? { _mostSkippedTrack: current, _mostSkippedCount: updatedVoters.length }
+            : {}),
+        });
+        const nextParty = await this.controlPartySession(code, { type: "next" });
+        return { party: nextParty, skipped: true };
+      } else {
+        await this.updateSessionInternalSettings(admin, party.id, {
+          _skipVoters: updatedVoters,
+        });
+        return { party: await this.getPartyByCode(code), skipped: false };
+      }
+    }
+
+    const store = readLocalStore();
+    const target = store.parties.find((p) => p.code === party.code);
+    if (!target) return { party: null, skipped: false };
+    target.skipVoters = updatedVoters;
+    target.skipVotesCount = updatedVoters.length;
+    if (shouldSkip) {
+      if (target.currentTrack && updatedVoters.length >= (target.mostSkippedCount || 0)) {
+        target.mostSkippedTrack = target.currentTrack;
+        target.mostSkippedCount = updatedVoters.length;
+      }
+      target.skipVoters = [];
+      target.skipVotesCount = 0;
+      writeLocalStore(store);
+      const nextParty = await this.controlPartySession(code, { type: "next" });
+      return { party: nextParty, skipped: true };
+    }
+    writeLocalStore(store);
+    return { party: await this.getPartyByCode(code), skipped: false };
+  },
+
+  async moderateGuest(
+    code: string,
+    participantId: string,
+    action: "kick" | "ban"
+  ): Promise<PartySession | null> {
+    const party = await this.getPartyByCode(code);
+    if (!party) return null;
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      if (action === "ban") {
+        await admin
+          .from("party_participants")
+          .update({ is_banned: true, is_online: false })
+          .eq("id", participantId)
+          .eq("session_id", party.id);
+      } else {
+        await admin
+          .from("party_participants")
+          .delete()
+          .eq("id", participantId)
+          .eq("session_id", party.id);
+      }
+      return this.getPartyByCode(code);
+    }
+
+    const store = readLocalStore();
+    const target = store.parties.find((p) => p.code === party.code);
+    if (!target) return null;
+    if (action === "ban") {
+      const m = target.participants.find((p) => p.id === participantId);
+      if (m) {
+        m.isBanned = true;
+        m.isOnline = false;
+      }
+    } else {
+      target.participants = target.participants.filter((p) => p.id !== participantId);
+    }
+    writeLocalStore(store);
+    return this.getPartyByCode(code);
+  },
+
+  async updatePartySettings(
+    code: string,
+    updates: {
+      hostMusicProvider?: "youtube" | "spotify" | "apple" | "preview";
+      skipThresholdPct?: number;
+      crossfadeSec?: number;
+      allowGuestAdd?: boolean;
+      allowGuestVote?: boolean;
+      allowGuestSkip?: boolean;
+    }
+  ): Promise<PartySession | null> {
+    const party = await this.getPartyByCode(code);
+    if (!party) return null;
+    const now = new Date().toISOString();
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      const { data: row } = await admin
+        .from("party_sessions")
+        .select("settings")
+        .eq("id", party.id)
+        .single();
+      const mergedSettings = {
+        ...((row?.settings as Record<string, unknown>) || {}),
+        ...(updates.allowGuestAdd !== undefined ? { allowGuestAdd: updates.allowGuestAdd } : {}),
+        ...(updates.allowGuestVote !== undefined ? { allowGuestVote: updates.allowGuestVote } : {}),
+        ...(updates.allowGuestSkip !== undefined ? { allowGuestSkip: updates.allowGuestSkip } : {}),
+      };
+      await admin
+        .from("party_sessions")
+        .update({
+          ...(updates.hostMusicProvider ? { host_music_provider: updates.hostMusicProvider } : {}),
+          ...(typeof updates.skipThresholdPct === "number"
+            ? { skip_threshold_pct: Math.min(90, Math.max(20, updates.skipThresholdPct)) }
+            : {}),
+          ...(typeof updates.crossfadeSec === "number"
+            ? { crossfade_sec: Math.min(12, Math.max(0, updates.crossfadeSec)) }
+            : {}),
+          settings: mergedSettings,
+          updated_at: now,
+        })
+        .eq("id", party.id);
+      return this.getPartyByCode(code);
+    }
+
+    const store = readLocalStore();
+    const target = store.parties.find((p) => p.code === party.code);
+    if (!target) return null;
+    if (updates.hostMusicProvider) target.hostMusicProvider = updates.hostMusicProvider;
+    if (typeof updates.skipThresholdPct === "number") {
+      target.skipThresholdPct = Math.min(90, Math.max(20, updates.skipThresholdPct));
+    }
+    if (typeof updates.crossfadeSec === "number") {
+      target.crossfadeSec = Math.min(12, Math.max(0, updates.crossfadeSec));
+    }
+    target.settings = {
+      ...target.settings,
+      ...(updates.allowGuestAdd !== undefined ? { allowGuestAdd: updates.allowGuestAdd } : {}),
+      ...(updates.allowGuestVote !== undefined ? { allowGuestVote: updates.allowGuestVote } : {}),
+      ...(updates.allowGuestSkip !== undefined ? { allowGuestSkip: updates.allowGuestSkip } : {}),
+    };
+    target.updatedAt = now;
+    writeLocalStore(store);
+    return this.getPartyByCode(code);
+  },
+
+  async updatePartyGame(
+    code: string,
+    payload:
+      | { game: "antakshari"; op: "toggle" | "pass" | "score"; playerName?: string; nextLetter?: string }
+      | { game: "guess_era"; op: "start" | "guess" | "reveal" | "stop"; playerName?: string; decade?: DecadeSlug }
+  ): Promise<PartySession | null> {
+    const party = await this.getPartyByCode(code);
+    if (!party) return null;
+    const now = new Date().toISOString();
+
+    const antState = {
+      active: Boolean(party.antakshariMode),
+      letter:
+        party.antakshariLetter ||
+        (party.currentTrack ? extractNextAntakshariLetter(party.currentTrack.title) : "S"),
+      turnName: party.antakshariTurnName || "Anyone",
+      turnStartedAt: party.antakshariTurnStartedAt || now,
+      scores: { ...(party.antakshariScores || {}) },
+    };
+
+    let guessState: GuessEraState = party.guessEra || {
+      status: "idle",
+      questionTrackId: null,
+      questionTitle: "",
+      correctDecade: null,
+      options: [],
+      guesses: {},
+      scores: {},
+      startedAt: now,
+    };
+
+    if (payload.game === "antakshari") {
+      if (payload.op === "toggle") {
+        antState.active = !antState.active;
+        antState.letter = party.currentTrack
+          ? extractNextAntakshariLetter(party.currentTrack.title)
+          : "S";
+        antState.turnStartedAt = now;
+      } else if (payload.op === "pass") {
+        const letters = "AKMNPRSTBDGJLV";
+        antState.letter = payload.nextLetter || letters[Math.floor(Math.random() * letters.length)];
+        antState.turnName = payload.playerName || "Next Guest";
+        antState.turnStartedAt = now;
+      } else if (payload.op === "score" && payload.playerName) {
+        antState.scores[payload.playerName] = (antState.scores[payload.playerName] || 0) + 10;
+        if (payload.nextLetter) antState.letter = payload.nextLetter;
+        antState.turnStartedAt = now;
+      }
+    } else if (payload.game === "guess_era") {
+      if (payload.op === "start" && party.currentTrack) {
+        guessState = createGuessEraQuestion(party.currentTrack, guessState.scores);
+      } else if (payload.op === "guess" && payload.playerName && payload.decade && guessState.status === "active") {
+        if (!guessState.guesses[payload.playerName]) {
+          guessState.guesses = { ...guessState.guesses, [payload.playerName]: payload.decade };
+          if (payload.decade === guessState.correctDecade) {
+            guessState.scores = {
+              ...guessState.scores,
+              [payload.playerName]: (guessState.scores[payload.playerName] || 0) + 15,
+            };
+          }
+        }
+      } else if (payload.op === "reveal") {
+        guessState = { ...guessState, status: "revealed" };
+      } else if (payload.op === "stop") {
+        guessState = { ...guessState, status: "idle" };
+      }
+    }
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      if (payload.game === "antakshari") {
+        await admin.from("games").upsert(
+          {
+            session_id: party.id,
+            game_type: "antakshari",
+            status: antState.active ? "active" : "idle",
+            state: antState,
+            updated_at: now,
+          },
+          { onConflict: "session_id,game_type" }
+        );
+        await this.updateSessionInternalSettings(admin, party.id, { _antakshari: antState });
+      } else {
+        await admin.from("games").upsert(
+          {
+            session_id: party.id,
+            game_type: "guess_era",
+            status: guessState.status,
+            state: guessState,
+            updated_at: now,
+          },
+          { onConflict: "session_id,game_type" }
+        );
+        await this.updateSessionInternalSettings(admin, party.id, { _guessEra: guessState });
+      }
+      return this.getPartyByCode(code);
+    }
+
+    const store = readLocalStore();
+    const target = store.parties.find((p) => p.code === party.code);
+    if (!target) return null;
+    target.antakshariMode = antState.active;
+    target.antakshariLetter = antState.letter;
+    target.antakshariTurnName = antState.turnName;
+    target.antakshariTurnStartedAt = antState.turnStartedAt;
+    target.antakshariScores = antState.scores;
+    target.guessEra = guessState;
+    target.updatedAt = now;
+    writeLocalStore(store);
+    return this.getPartyByCode(code);
+  },
+
+  async savePartyRecap(code: string, data: Record<string, unknown>, endRoom = false): Promise<PartySession | null> {
+    const party = await this.getPartyByCode(code);
+    if (!party) return null;
+    const now = new Date().toISOString();
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      await admin.from("recaps").upsert(
+        {
+          session_id: party.id,
+          data,
+        },
+        { onConflict: "session_id" }
+      );
+      if (endRoom) {
+        await admin
+          .from("party_sessions")
+          .update({ is_active: false, is_playing: false, status: "ended", ended_at: now, updated_at: now })
+          .eq("id", party.id);
+      }
+      return this.getPartyByCode(code);
+    }
+
+    const store = readLocalStore();
+    const target = store.parties.find((p) => p.code === party.code);
+    if (!target) return null;
+    if (endRoom) {
+      target.isActive = false;
+      target.isPlaying = false;
+      target.status = "ended";
+      target.endedAt = now;
+    }
     writeLocalStore(store);
     return this.getPartyByCode(code);
   },
@@ -939,9 +1514,19 @@ export const db = {
         if (nextItem) {
           await admin
             .from("shared_queues")
-            .update({ status: "played" })
+            .update({ status: "played", played_at: now })
             .eq("id", nextItem.id);
         }
+        await this.updateSessionInternalSettings(admin, party.id, {
+          _skipVoters: [],
+          _currentDedication: nextItem?.dedication
+            ? {
+                message: nextItem.dedication,
+                fromName: nextItem.addedByName,
+                trackTitle: nextItem.track.title,
+              }
+            : null,
+        });
         await admin
           .from("party_sessions")
           .update({
@@ -961,10 +1546,15 @@ export const db = {
           .eq("id", action.queueItemId);
         await admin.from("party_sessions").update({ updated_at: now }).eq("id", party.id);
       } else if (action.type === "change_mood" && action.mood) {
+        await this.updateSessionInternalSettings(admin, party.id, {
+          _skipVoters: [],
+          _currentDedication: null,
+        });
         await admin
           .from("party_sessions")
           .update({
             mood: action.mood,
+            occasion: action.mood,
             atmosphere_prompt: action.atmospherePrompt ?? party.atmospherePrompt,
             updated_at: now,
           })
@@ -985,7 +1575,7 @@ export const db = {
               rest.map((t, i) => ({
                 session_id: party.id,
                 song_snapshot: t,
-                added_by_name: "VibeFlow AI DJ",
+                added_by_name: "VibeFlow Auto-DJ",
                 status: "queued",
                 votes_count: 1,
                 position: i,
@@ -1006,10 +1596,32 @@ export const db = {
     } else if (action.type === "toggle_hook_mode") {
       target.playbackMode = target.playbackMode === "hook_drop" ? "full" : "hook_drop";
     } else if (action.type === "next") {
-      target.queue.sort((a, b) => b.votesCount - a.votesCount || a.position - b.position);
+      target.queue = sortFairQueue(target.queue);
       const nextItem = target.queue.shift();
       target.currentTrack = nextItem ? nextItem.track : null;
       target.isPlaying = Boolean(nextItem);
+      target.skipVoters = [];
+      target.skipVotesCount = 0;
+      target.currentDedication = nextItem?.dedication
+        ? {
+            message: nextItem.dedication,
+            fromName: nextItem.addedByName,
+            trackTitle: nextItem.track.title,
+          }
+        : null;
+      if (nextItem) {
+        target.playedTracks = target.playedTracks || [];
+        target.playedTracks.unshift({
+          track: nextItem.track,
+          votes: nextItem.votesCount,
+          addedByName: nextItem.addedByName,
+          addedAt: now,
+        });
+        if (target.antakshariMode) {
+          target.antakshariLetter = extractNextAntakshariLetter(nextItem.track.title);
+          target.antakshariTurnStartedAt = now;
+        }
+      }
       target.currentPositionSec =
         nextItem && target.playbackMode === "hook_drop"
           ? nextItem.track.hookStartSec
@@ -1018,6 +1630,10 @@ export const db = {
       target.queue = target.queue.filter((q) => q.id !== action.queueItemId);
     } else if (action.type === "change_mood" && action.mood) {
       target.mood = action.mood;
+      target.occasion = action.mood;
+      target.skipVoters = [];
+      target.skipVotesCount = 0;
+      target.currentDedication = null;
       if (action.atmospherePrompt !== undefined) {
         target.atmospherePrompt = action.atmospherePrompt;
       }
@@ -1029,13 +1645,15 @@ export const db = {
           id: `pq-${crypto.randomUUID()}`,
           sessionId: target.id,
           track: t,
-          addedByName: "VibeFlow DJ",
+          addedByName: "VibeFlow Auto-DJ",
           addedByUserId: null,
           status: "queued",
           votesCount: 1,
           position: i,
           createdAt: now,
           voters: [],
+          skipVoters: [],
+          skipVotes: 0,
         }));
       }
     }
@@ -1122,6 +1740,17 @@ export const db = {
       gm.roomsHostedByUser[input.hostKey] = (gm.roomsHostedByUser[input.hostKey] || 0) + 1;
     }
     writeLocalStore(store);
+
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      await admin.from("analytics_events").insert({
+        event_name: input.event,
+        properties: {
+          valueMs: input.valueMs ?? null,
+          hostKey: input.hostKey ?? null,
+        },
+      });
+    }
   },
 
   async getAdminOverview() {
@@ -1130,7 +1759,44 @@ export const db = {
     const parties = await this.listActiveParties();
     const playlists = await this.listPlaylists();
 
-    const gm = store.growthMetrics;
+    let gm = store.growthMetrics;
+    const admin = createSupabaseAdminClient();
+    if (isSupabaseConfigured() && admin) {
+      const { data: events } = await admin
+        .from("analytics_events")
+        .select("event_name, properties")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      if (events && events.length > 0) {
+        const samples: number[] = [];
+        const hosts: Record<string, number> = {};
+        let recapShares = 0;
+        let votesCast = 0;
+        let dedicationsSent = 0;
+        let antakshariRounds = 0;
+        for (const ev of events) {
+          const props = (ev.properties || {}) as Record<string, unknown>;
+          if (ev.event_name === "time_to_first_room" && typeof props.valueMs === "number") {
+            samples.push(props.valueMs);
+          } else if (ev.event_name === "recap_share") recapShares += 1;
+          else if (ev.event_name === "vote") votesCast += 1;
+          else if (ev.event_name === "dedication") dedicationsSent += 1;
+          else if (ev.event_name === "antakshari_round") antakshariRounds += 1;
+          else if (ev.event_name === "room_hosted" && typeof props.hostKey === "string") {
+            hosts[props.hostKey] = (hosts[props.hostKey] || 0) + 1;
+          }
+        }
+        gm = {
+          timeToFirstRoomMsSamples: samples,
+          recapShares,
+          votesCast,
+          dedicationsSent,
+          antakshariRounds,
+          roomsHostedByUser: hosts,
+        };
+      }
+    }
+
     const avgTimeToFirstRoomMs =
       gm.timeToFirstRoomMsSamples.length > 0
         ? Math.round(

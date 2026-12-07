@@ -8,14 +8,14 @@ export async function GET(
 ) {
   const { code } = await context.params;
   const origin = req.nextUrl.origin || env.appUrl;
-  const joinUrl = `${origin}/party/${code.toUpperCase()}`;
+  const joinUrl = `${origin}/r/${code.toUpperCase()}`;
 
   const dataUrl = await QRCode.toDataURL(joinUrl, {
     width: 360,
     margin: 2,
     color: {
-      dark: "#f5f3ff",
-      light: "#0b0a14",
+      dark: "#f8f5f0",
+      light: "#0b0908",
     },
   });
 

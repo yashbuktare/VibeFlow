@@ -32,7 +32,7 @@ export default function ArtistProfilePage() {
     return (
       <div className="max-w-xl mx-auto px-4 py-24 text-center space-y-3">
         <h1 className="text-2xl font-bold text-white">Artist Not Found</h1>
-        <Link href="/search" className="text-purple-400 hover:underline text-sm">
+        <Link href="/search" className="text-[#ff6b2b] hover:underline text-sm">
           Search other artists →
         </Link>
       </div>
@@ -52,7 +52,7 @@ export default function ArtistProfilePage() {
           className="w-36 h-36 sm:w-44 sm:h-44 rounded-3xl object-cover shadow-2xl border border-white/15"
         />
         <div className="space-y-3 text-center sm:text-left">
-          <span className="text-xs font-semibold uppercase tracking-widest text-purple-400">
+          <span className="text-xs font-semibold uppercase tracking-widest text-[#ff6b2b]">
             Artist Profile
           </span>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white">{artist.name}</h1>
@@ -70,7 +70,7 @@ export default function ArtistProfilePage() {
             {tracks.length > 0 && (
               <button
                 onClick={() => playTrack(tracks[0], tracks, `artist:${artist.name}`)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-purple-600 to-pink-600 text-sm font-semibold text-white"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-sm font-black text-black"
               >
                 <Play className="w-4 h-4 fill-current" />
                 Play Top Tracks
@@ -111,15 +111,15 @@ export default function ArtistProfilePage() {
       {albums.length > 0 && (
         <section className="space-y-4">
           <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Disc3 className="w-5 h-5 text-purple-400" />
-            Albums & Singles
+            <Disc3 className="w-5 h-5 text-[#ff6b2b]" />
+            Albums &amp; Singles
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             {albums.map((album) => (
               <Link
                 key={album.id}
                 href={`/album/${encodeURIComponent(album.id)}`}
-                className="group glass-panel rounded-2xl p-3.5 hover:border-purple-500/40 transition"
+                className="group glass-panel rounded-2xl p-3.5 hover:border-[#ff6b2b]/40 transition"
               >
                 <img
                   src={album.artworkUrl || "/icon.svg"}

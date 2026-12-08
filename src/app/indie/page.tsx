@@ -23,7 +23,24 @@ export default function IndieDropPage() {
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/music/search?genre=indie&limit=30", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("The indie catalog is temporarily unavailable.");
+        return response.json();
+      })
+      .then((data) => {
+        if (active) setTracks(Array.isArray(data.tracks) ? data.tracks : []);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : "Could not load tracks.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   return <main className="mx-auto max-w-7xl space-y-8 px-4 py-10 sm:px-6">
     <section className="relative overflow-hidden rounded-3xl border border-fuchsia-500/20 bg-gradient-to-br from-fuchsia-500/15 via-[#17101a] to-[#0b0908] p-7 sm:p-10">

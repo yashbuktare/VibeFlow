@@ -100,6 +100,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
   const [sections] = useState<HomeSection[]>(initialSections);
   const [roomCodeInput, setRoomCodeInput] = useState("");
   const [startingRoom, setStartingRoom] = useState(false);
+  const [roomError, setRoomError] = useState("");
   const [moreMoodsOpen, setMoreMoodsOpen] = useState(false);
   const [langSheetOpen, setLangSheetOpen] = useState(false);
   const [langQuery, setLangQuery] = useState("");
@@ -120,6 +121,7 @@ export function HomeClient({ initialSections }: HomeClientProps) {
   const handleStartRoom = async () => {
     triggerFeedback("join");
     setStartingRoom(true);
+    setRoomError("");
     const startMs = Date.now();
     try {
       const res = await fetch("/api/party", {
@@ -134,15 +136,19 @@ export function HomeClient({ initialSections }: HomeClientProps) {
         }),
       });
       const data = await res.json();
-      if (res.ok && data.party?.code) {
-        const elapsedMs = Math.max(400, startMs - mountTimeRef.current);
-        if (data.hostToken) {
-          localStorage.setItem(`vibeflow_host_token_${data.party.code}`, data.hostToken);
-        }
-        trackGrowthEvent("room_created", { source: "hero_cta" });
-        trackGrowthEvent("time_to_first_room", { valueMs: elapsedMs });
-        router.push(`/party/${data.party.code}`);
+      if (!res.ok || !data.party?.code) {
+        throw new Error(data.error || "Could not create a room. Please try again.");
       }
+
+      const elapsedMs = Math.max(400, startMs - mountTimeRef.current);
+      if (data.hostToken) {
+        localStorage.setItem(`vibeflow_host_token_${data.party.code}`, data.hostToken);
+      }
+      trackGrowthEvent("room_created", { source: "hero_cta" });
+      trackGrowthEvent("time_to_first_room", { valueMs: elapsedMs });
+      router.push(`/party/${data.party.code}`);
+    } catch (error) {
+      setRoomError(error instanceof Error ? error.message : "Could not create a room. Please try again.");
     } finally {
       setStartingRoom(false);
     }
@@ -258,6 +264,10 @@ export function HomeClient({ initialSections }: HomeClientProps) {
                 </button>
               </form>
             </div>
+
+            {roomError ? (
+              <p role="alert" className="text-sm text-rose-300">{roomError}</p>
+            ) : null}
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
               <span>1930s–2026 Catalog</span>

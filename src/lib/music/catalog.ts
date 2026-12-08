@@ -257,14 +257,9 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
     }
   }
 
-  // Strict genre filter: match track genre or moodTags
+  // Genre filters must match the curated genre field only; mood tags are not genre metadata.
   if (filters.genre) {
-    const genreFiltered = combined.filter(
-      (t) => t.genre === filters.genre || t.moodTags.includes(filters.genre!)
-    );
-    if (genreFiltered.length > 0 || !filters.query?.trim()) {
-      combined = genreFiltered;
-    }
+    combined = combined.filter((track) => track.genre === filters.genre);
   }
 
   // Strict decade filter: never leak songs from another era (e.g. a 2009 song in 2020-2026)

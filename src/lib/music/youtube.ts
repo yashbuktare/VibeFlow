@@ -3,8 +3,10 @@ import { db } from "@/lib/db/repository";
 import {
   canSpendYoutubeQuota,
   getPermanentTrackYoutubeId,
+  hasRecentYoutubeMiss,
   markYoutubeQuotaExhaustedToday,
   recordYoutubeQuotaSpend,
+  recordYoutubeMiss,
   savePermanentTrackYoutubeId,
 } from "@/lib/catalog/quota";
 import { normalizeBaseTitle, splitIndividualArtists } from "@/lib/music/metadataUtils";
@@ -161,10 +163,10 @@ async function verifyCandidatesViaVideosList(
 
       if (targetSec !== null) {
         const ytSec = parseIsoDurationSec(item.contentDetails?.duration);
-        // Enforce tight +/- 5s duration tolerance against studio master duration
-        if (ytSec === null || Math.abs(ytSec - targetSec) > 5) {
-          continue;
-        }
+        const isTopicUpload = ytChannel.toLowerCase().endsWith(" - topic");
+        const isOfficialAudio = /official audio/i.test(ytTitle) || /\\(audio\\)/i.test(ytTitle);
+        const toleranceSec = isTopicUpload ? 5 : isOfficialAudio ? Math.max(10, targetSec * 0.05) : 5;
+        if (ytSec === null || Math.abs(ytSec - targetSec) > toleranceSec) continue;
       }
       exactMatches.push(item.id);
     }
@@ -232,6 +234,10 @@ export async function resolveYouTubeVideoId(
         verifiedByDuration: true,
       };
     }
+  }
+
+  if (await hasRecentYoutubeMiss({ trackId: options.trackId, normalizedTitle: baseTitle })) {
+    return { videoId: null, candidateIds: [], configured: true, embedUrl: null };
   }
 
   const memCached = youtubeMemoryCache.get(cacheKey) || youtubeMemoryCache.get(legacyKey);
@@ -348,7 +354,7 @@ export async function resolveYouTubeVideoId(
         };
       }
 
-      // No YouTube candidate matched duration (+/- 5s) + title/artist -> fallback to Audius then preview
+      await recordYoutubeMiss({ trackId: options.trackId, normalizedTitle: baseTitle });
       const audiusFallbackUrl = await tryExactAudiusFallback(title, primaryArtist);
       return {
         videoId: null,

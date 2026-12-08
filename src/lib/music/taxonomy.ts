@@ -320,7 +320,9 @@ export const GENRES: GenreMeta[] = [
   { slug: "house", name: "House", description: "Deep house, afro house & club mixes", accent: "#8b5cf6", searchSeeds: ["deep house club", "fred again"] },
   { slug: "punjabi-beats", name: "Punjabi Beats", description: "Bhangra drops & Punjabi trap", accent: "#f59e0b", searchSeeds: ["punjabi bhangra party", "shubh ap dhillon"] },
   { slug: "rnb", name: "R&B", description: "Silky vocals & late-night vibes", accent: "#d946ef", searchSeeds: ["rnb hits", "sza frank ocean"] },
-  { slug: "indie", name: "Indie", description: "Independent acoustic & alt-pop", accent: "#10b981", searchSeeds: ["prateek kuhad", "indie pop india"] },
+  { slug: "indie", name: "Indie", description: "Independent artists and independently released music", accent: "#10b981", searchSeeds: ["prateek kuhad", "indie pop india", "sajjan raj vaidya"] },
+  { slug: "folk", name: "Folk", description: "Regional, traditional and contemporary folk music", accent: "#d97706", searchSeeds: ["indian folk music", "rajasthani folk", "nepali folk"] },
+  { slug: "soundtrack", name: "Soundtracks", description: "Music released for films, series and screen productions", accent: "#8b5cf6", searchSeeds: ["indian film soundtrack", "original motion picture soundtrack"] },
   { slug: "classical", name: "Classical", description: "Timeless ragas & instrumental mastery", accent: "#eab308", searchSeeds: ["indian classical instrumental", "zakir hussain"] },
   { slug: "retro", name: "Retro", description: "Nostalgic 90s & 2000s classics", accent: "#f43f5e", searchSeeds: ["90s retro bollywood", "retro classic hits"] },
   { slug: "party-anthems", name: "Party Anthems", description: "High-voltage crowd pleasers", accent: "#c026d3", searchSeeds: ["bollywood party anthems", "club dance hits"] },
@@ -618,7 +620,9 @@ export function inferLanguage(
 
 export function inferGenre(rawGenre: string, queryHint = ""): GenreSlug {
   const lower = `${rawGenre} ${queryHint}`.toLowerCase();
-  if (lower.includes("bollywood") || lower.includes("soundtrack") || lower.includes("indian film")) return "bollywood";
+  if (/\b(?:soundtrack|original motion picture|film score|ost)\b/.test(lower)) return "soundtrack";
+  if (/\b(?:folk|lok geet|lok geeth|bhajan|devotional|kirtan)\b/.test(lower)) return "folk";
+  if (lower.includes("bollywood") || lower.includes("indian film")) return "bollywood";
   if (lower.includes("punjabi") || lower.includes("bhangra")) return "punjabi-beats";
   if (lower.includes("hip-hop") || lower.includes("hip hop")) return "hip-hop";
   if (lower.includes("rap")) return "rap";
@@ -626,7 +630,7 @@ export function inferGenre(rawGenre: string, queryHint = ""): GenreSlug {
   if (lower.includes("house")) return "house";
   if (lower.includes("r&b") || lower.includes("soul")) return "rnb";
   if (lower.includes("rock") || lower.includes("metal") || lower.includes("alternative")) return "rock";
-  if (lower.includes("indie") || lower.includes("singer/songwriter") || lower.includes("folk")) return "indie";
+  if (/\b(?:indie|independent)\b/.test(lower)) return "indie";
   if (lower.includes("classical") || lower.includes("instrumental")) return "classical";
   if (lower.includes("retro") || lower.includes("oldies")) return "retro";
   if (lower.includes("romantic") || lower.includes("love")) return "romantic";

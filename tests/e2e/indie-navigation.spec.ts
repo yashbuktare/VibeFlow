@@ -23,7 +23,7 @@ test.describe("Indie Drop navigation", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await page.getByRole("button", { name: "Toggle menu" }).click();
-    await page.getByRole("link", { name: "Indie Drop" }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Indie Drop" }).click();
     await expect(page).toHaveURL(/\/indie$/);
     await expect(page.getByRole("heading", { name: /Indie Drop\./ })).toBeVisible();
   });

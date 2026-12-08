@@ -29,6 +29,7 @@ const syneDisplay = Syne({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://vibe-flow-kappa.vercel.app"),
   title: "VibeFlow — Drop the Aux. Rule the Night.",
   description:
     "Your room, everyone's beat. Scan a QR, queue songs from any phone, send shoutouts, and let the crowd run the party across every era.",
@@ -70,6 +71,7 @@ export default function RootLayout({
     return (
       <html
         lang="en"
+        data-scroll-behavior="smooth"
         className={`${geistSans.variable} ${geistMono.variable} ${notoDevanagari.variable} ${syneDisplay.variable} dark h-full antialiased`}
       >
         <body className="min-h-full bg-[#0b0908] text-stone-100 font-sans flex items-center justify-center p-6">
@@ -92,6 +94,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${geistSans.variable} ${geistMono.variable} ${notoDevanagari.variable} ${syneDisplay.variable} dark h-full antialiased`}
     >
       <body className="min-h-full bg-[#0b0908] text-stone-100 font-sans selection:bg-orange-500/30 selection:text-white">

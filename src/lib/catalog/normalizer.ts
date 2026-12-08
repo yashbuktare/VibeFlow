@@ -528,7 +528,7 @@ export function normalizeTrackToCatalog(
     languageConfidence: detected.confidence,
     originalYear,
     releaseYear: raw.releaseYear || originalYear,
-    genre: raw.genre || inferGenre(raw.albumTitle),
+    genre: inferGenre(`${raw.genre || ""} ${raw.albumTitle || ""}`),
     primaryArtistId,
     playbackType,
     youtubeVideoId: raw.youtubeVideoId || null,

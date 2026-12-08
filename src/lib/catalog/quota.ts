@@ -9,7 +9,39 @@ const RUNTIME_CATALOG_PATH = path.join(process.cwd(), ".vibeflow-data", "catalog
 const SEED_CATALOG_PATH = path.join(process.cwd(), "src", "data", "catalog-seed.json");
 
 function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+const localYoutubeMisses = new Map<string, string>();
+
+export async function hasRecentYoutubeMiss(input: { trackId?: string; normalizedTitle: string }): Promise<boolean> {
+  const admin = createSupabaseAdminClient();
+  if (isSupabaseConfigured() && admin) {
+    let query = admin.from("tracks").select("youtube_miss_at");
+    query = input.trackId ? query.eq("id", input.trackId) : query.eq("normalized_title", input.normalizedTitle);
+    const { data } = await query.not("youtube_miss_at", "is", null).limit(1).maybeSingle();
+    if (!data?.youtube_miss_at) return false;
+    const age = Date.now() - new Date(String(data.youtube_miss_at)).getTime();
+    return Number.isFinite(age) && age < 14 * 24 * 60 * 60 * 1000;
+  }
+  const key = input.trackId || input.normalizedTitle;
+  const value = localYoutubeMisses.get(key);
+  if (!value) return false;
+  const age = Date.now() - new Date(value).getTime();
+  if (!Number.isFinite(age) || age >= 14 * 24 * 60 * 60 * 1000) { localYoutubeMisses.delete(key); return false; }
+  return true;
+}
+
+export async function recordYoutubeMiss(input: { trackId?: string; normalizedTitle: string }): Promise<void> {
+  const now = new Date().toISOString();
+  const admin = createSupabaseAdminClient();
+  if (isSupabaseConfigured() && admin) {
+    let query = admin.from("tracks").update({ youtube_miss_at: now });
+    query = input.trackId ? query.eq("id", input.trackId) : query.eq("normalized_title", input.normalizedTitle);
+    await query;
+    return;
+  }
+  localYoutubeMisses.set(input.trackId || input.normalizedTitle, now);
 }
 
 function getDailyLimit(): number {

@@ -23,6 +23,10 @@ export function Footer() {
         </div>
 
         <nav className="flex flex-wrap gap-x-6 gap-y-2 text-xs font-medium text-zinc-400">
+          <Link href="/live" className="hover:text-[#ff6b2b] transition">Live Wall</Link>
+          <Link href="/indie" className="hover:text-[#ff6b2b] transition">Indie Drop</Link>
+          <Link href="/antakshari" className="hover:text-[#ff6b2b] transition">Antakshari</Link>
+          <Link href="/wrapped" className="hover:text-[#ff6b2b] transition">Wrapped</Link>
           <Link href="/pricing" className="hover:text-[#ff6b2b] transition">
             Pricing
           </Link>

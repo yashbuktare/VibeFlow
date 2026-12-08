@@ -8,7 +8,6 @@ import { usePlayer } from "@/context/PlayerContext";
 import type { Track } from "@/types/music";
 
 export default function IndieDropPage() {
-  const { playTrack } = usePlayer();
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -40,7 +39,7 @@ export default function IndieDropPage() {
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-2xl font-black text-white">Your next favorite</h2><p className="mt-1 text-sm text-zinc-400">Tracks returned by the live catalog search.</p></div><button onClick={()=>void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs font-bold text-zinc-300 hover:bg-white/5 disabled:opacity-50"><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}/> Refresh</button></div>
     {error && <p role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 p-4 text-sm text-rose-200">{error}</p>}
     {loading ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[0,1,2,3,4,5].map(n=><div key={n} className="h-24 animate-pulse rounded-2xl bg-white/[0.04]"/>)}</div> :
-      tracks.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{tracks.map((track)=><TrackCard key={track.id} track={track} onPlay={()=>playTrack(track, tracks)}/>)}</div> :
+      tracks.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{tracks.map((track)=><TrackCard key={track.id} track={track}/>)}</div> :
       <div className="rounded-2xl border border-dashed border-white/15 p-12 text-center"><Headphones className="mx-auto h-8 w-8 text-fuchsia-300"/><p className="mt-3 text-sm text-zinc-300">No indie tracks surfaced in this catalog response.</p><Link href="/discover?genre=indie" className="mt-3 inline-block text-sm font-bold text-fuchsia-300">Try the full discovery filters</Link></div>}
   </main>;
 }

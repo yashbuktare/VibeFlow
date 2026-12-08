@@ -59,6 +59,9 @@ export function DiscoverClient({
   const [smartSaved, setSmartSaved] = useState<string | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const isFirstMount = useRef(true);
+  const filterRequestId = useRef(0);
+  const filterAbortController = useRef<AbortController | null>(null);
+  const [fetchError, setFetchError] = useState("");
 
   const visibleTracks = useMemo(
     () =>
@@ -119,8 +122,15 @@ export function DiscoverClient({
       pageNum: number,
       append: boolean
     ) => {
+      filterAbortController.current?.abort();
+      const controller = new AbortController();
+      filterAbortController.current = controller;
+      const requestId = ++filterRequestId.current;
+
       if (append) setLoadingMore(true);
       else setFiltering(true);
+      setFetchError("");
+
       try {
         const sp = new URLSearchParams();
         if (d) sp.set("decade", d);
@@ -130,10 +140,15 @@ export function DiscoverClient({
         if (fOnly) sp.set("fullOnly", "1");
         sp.set("limit", "24");
         sp.set("offset", String(pageNum * 24));
-        const res = await fetch(`/api/music/search?${sp.toString()}`);
-        const data = await res.json();
-        const incoming = (data.tracks || []) as Track[];
 
+        const res = await fetch(`/api/music/search?${sp.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error("Unable to load tracks. Please try again.");
+        const data = await res.json();
+        if (controller.signal.aborted || requestId !== filterRequestId.current) return;
+
+        const incoming = Array.isArray(data.tracks) ? (data.tracks as Track[]) : [];
         if (!append) {
           setTracks(incoming);
           setPage(0);
@@ -147,9 +162,18 @@ export function DiscoverClient({
           });
           setPage(pageNum);
         }
+      } catch (error) {
+        if (
+          !controller.signal.aborted &&
+          requestId === filterRequestId.current
+        ) {
+          setFetchError(error instanceof Error ? error.message : "Unable to load tracks.");
+        }
       } finally {
-        setFiltering(false);
-        setLoadingMore(false);
+        if (requestId === filterRequestId.current) {
+          setFiltering(false);
+          setLoadingMore(false);
+        }
       }
     },
     []

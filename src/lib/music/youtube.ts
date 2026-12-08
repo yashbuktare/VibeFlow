@@ -3,7 +3,9 @@ import { db } from "@/lib/db/repository";
 import {
   canSpendYoutubeQuota,
   getPermanentTrackYoutubeId,
+  hasRecentYoutubeMiss,
   markYoutubeQuotaExhaustedToday,
+  recordYoutubeMiss,
   recordYoutubeQuotaSpend,
   savePermanentTrackYoutubeId,
 } from "@/lib/catalog/quota";
@@ -161,8 +163,13 @@ async function verifyCandidatesViaVideosList(
 
       if (targetSec !== null) {
         const ytSec = parseIsoDurationSec(item.contentDetails?.duration);
-        // Enforce tight +/- 5s duration tolerance against studio master duration
-        if (ytSec === null || Math.abs(ytSec - targetSec) > 5) {
+        // "- Topic" uploads are the studio master, so keep them tight (+/- 5s).
+        // Label "official audio" uploads (T-Series, Saregama, Sony...) often add a
+        // short logo sting or outro, so allow max(10s, 5%) for those instead of
+        // throwing away a correct full-length match and falling back to a preview.
+        const isTopic = ytChannel.toLowerCase().endsWith(" - topic");
+        const tolerance = isTopic ? 5 : Math.max(10, Math.round(targetSec * 0.05));
+        if (ytSec === null || Math.abs(ytSec - targetSec) > tolerance) {
           continue;
         }
       }
@@ -262,6 +269,19 @@ export async function resolveYouTubeVideoId(
   if (existingInflight) return existingInflight;
 
   const task = (async (): Promise<YouTubeResolutionResult> => {
+    // Searched recently with no usable match: don't spend another ~101 units on it.
+    if (await hasRecentYoutubeMiss(options.trackId)) {
+      const audiusFallbackUrl = await tryExactAudiusFallback(title, primaryArtist);
+      return {
+        videoId: null,
+        candidateIds: [],
+        configured: true,
+        embedUrl: null,
+        audiusFallbackUrl,
+        verifiedByDuration: false,
+      };
+    }
+
     const budgetRatio = options.maxQuotaRatio ?? 1.0;
     const allowed = await canSpendYoutubeQuota(101, budgetRatio);
     if (!allowed) {
@@ -348,7 +368,9 @@ export async function resolveYouTubeVideoId(
         };
       }
 
-      // No YouTube candidate matched duration (+/- 5s) + title/artist -> fallback to Audius then preview
+      // No YouTube candidate matched duration + title/artist -> remember the miss so the
+      // next play doesn't repeat the same paid search, then fall back to Audius / preview
+      await recordYoutubeMiss(options.trackId);
       const audiusFallbackUrl = await tryExactAudiusFallback(title, primaryArtist);
       return {
         videoId: null,
@@ -366,5 +388,11 @@ export async function resolveYouTubeVideoId(
   })();
 
   inflightRequests.set(cacheKey, task);
+  // Also clear on the early-return paths above the try/finally (e.g. quota exhausted),
+  // which otherwise left a stale "quota exceeded" result cached for this cache key.
+  const clearInflight = () => {
+    if (inflightRequests.get(cacheKey) === task) inflightRequests.delete(cacheKey);
+  };
+  task.then(clearInflight, clearInflight);
   return task;
 }

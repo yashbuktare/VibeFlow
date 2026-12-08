@@ -1,0 +1,51 @@
+# Fills in full-length YouTube videos for catalog songs, a batch every day.
+#
+# Each new song lookup costs ~101 of YouTube's 10,000 free daily quota units,
+# so only ~99 new songs can be matched per day. Once a song is matched, its
+# video ID is stored in Supabase and every later play costs 0 units.
+# Running this job daily, right after Google's quota resets, steadily turns the
+# catalog from "30s preview" into "full track" without starving live parties.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   YOUTUBE_API_KEY, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+#   SUPABASE_SERVICE_ROLE_KEY
+
+name: Pre-resolve YouTube videos
+
+on:
+  schedule:
+    # 08:30 UTC = 14:00 IST, shortly after YouTube's quota resets (midnight Pacific).
+    - cron: "30 8 * * *"
+  workflow_dispatch:
+    inputs:
+      max_ratio:
+        description: "Share of today's YouTube quota this run may use (0.1-0.95)"
+        required: false
+        default: "0.7"
+
+concurrency:
+  group: pre-resolve-youtube
+  cancel-in-progress: false
+
+jobs:
+  pre-resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Match catalog songs to full-length YouTube videos
+        run: npx --yes tsx scripts/pre-resolve-youtube.ts
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PRE_RESOLVE_MAX_RATIO: ${{ github.event.inputs.max_ratio || '0.7' }}

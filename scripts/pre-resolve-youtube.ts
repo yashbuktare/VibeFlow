@@ -13,6 +13,14 @@ if (fs.existsSync(envPath)) {
   }
 }
 
+// Share of the daily YouTube quota this batch job may use. The rest stays free
+// for songs guests request live. Override with PRE_RESOLVE_MAX_RATIO (0.1-0.95).
+const MAX_RATIO = (() => {
+  const v = parseFloat(process.env.PRE_RESOLVE_MAX_RATIO || "");
+  return Number.isFinite(v) && v >= 0.1 && v <= 0.95 ? v : 0.7;
+})();
+const MAX_PCT = Math.round(MAX_RATIO * 100);
+
 async function main() {
   const { catalogStore } = await import("../src/lib/catalog/store");
   const { resolveYouTubeVideoId } = await import("../src/lib/music/youtube");
@@ -50,15 +58,15 @@ async function main() {
     }
   }
 
-  console.log(`Pre-resolving YouTube IDs for ${queue.length} target tracks (stopping at 80% daily quota)...`);
+  console.log(`Pre-resolving YouTube IDs for ${queue.length} target tracks (stopping at ${MAX_PCT}% daily quota)...`);
   let resolvedCount = 0;
   let quotaStopped = false;
 
   for (const track of queue) {
     const status = await getYoutubeQuotaStatus();
-    if (status.unitsUsed >= status.dailyLimit * 0.8) {
+    if (status.unitsUsed >= status.dailyLimit * MAX_RATIO) {
       console.log(
-        `Stopping pre-resolution cleanly at 80% daily budget (${status.unitsUsed}/${status.dailyLimit}).`
+        `Stopping pre-resolution cleanly at ${MAX_PCT}% daily budget (${status.unitsUsed}/${status.dailyLimit}).`
       );
       quotaStopped = true;
       break;
@@ -71,7 +79,7 @@ async function main() {
     const res = await resolveYouTubeVideoId(track.title, track.artistName, {
       trackId: track.id,
       durationMs: track.durationMs,
-      maxQuotaRatio: 0.8,
+      maxQuotaRatio: MAX_RATIO,
       writeSeed: true,
     });
 

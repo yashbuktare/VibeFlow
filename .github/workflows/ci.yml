@@ -27,3 +27,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Test Indie navigation on desktop and mobile
+        run: npx playwright test tests/e2e/indie-navigation.spec.ts

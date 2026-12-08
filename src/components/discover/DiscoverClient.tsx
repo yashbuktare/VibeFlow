@@ -201,6 +201,8 @@ export function DiscoverClient({
     syncUrl(decade, language, genre, mood, fullOnly);
   }, [decade, language, genre, mood, fullOnly, fetchTracks, syncUrl]);
 
+  useEffect(() => () => filterAbortController.current?.abort(), []);
+
   // Infinite scroll sentinel
   useEffect(() => {
     const el = sentinelRef.current;
@@ -308,6 +310,19 @@ export function DiscoverClient({
         <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-3 text-sm text-emerald-200 flex items-center gap-2">
           <Sparkles className="w-4 h-4" />
           {smartSaved}
+        </div>
+      )}
+
+      {fetchError && (
+        <div role="alert" className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          {fetchError}
+          <button
+            type="button"
+            onClick={() => void fetchTracks(decade, language, genre, mood, fullOnly, 0, false)}
+            className="ml-3 font-bold underline underline-offset-2"
+          >
+            Retry
+          </button>
         </div>
       )}
 

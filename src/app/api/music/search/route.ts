@@ -39,6 +39,8 @@ const querySchema = z.object({
       "punjabi-beats",
       "rnb",
       "indie",
+      "folk",
+      "soundtrack",
       "classical",
       "retro",
       "party-anthems",

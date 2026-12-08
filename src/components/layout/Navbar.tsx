@@ -33,6 +33,10 @@ export function Navbar() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
     const t = setTimeout(() => {
       try {
         const saved = localStorage.getItem("vibeflow_theme") === "light" ? "light" : "dark";
@@ -103,7 +107,9 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition whitespace-nowrap ${
+                prefetch={true}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-colors duration-150 whitespace-nowrap ${
                   active
                     ? "bg-[#ff6b2b]/20 text-amber-200 border border-[#ff6b2b]/40"
                     : item.highlight
@@ -206,12 +212,19 @@ export function Navbar() {
           <div className="grid grid-cols-2 gap-2">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
+                  aria-current={active ? "page" : undefined}
                   onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white/5 text-sm text-zinc-200"
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm transition-colors duration-150 ${
+                    active
+                      ? "bg-[#ff6b2b]/20 text-amber-200 border border-[#ff6b2b]/40"
+                      : "bg-white/5 text-zinc-200 hover:bg-white/10"
+                  }`}
                 >
                   <Icon className="w-4 h-4 text-[#ff6b2b]" />
                   {item.label}

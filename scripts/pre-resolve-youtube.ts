@@ -50,15 +50,17 @@ async function main() {
     }
   }
 
-  console.log(`Pre-resolving YouTube IDs for ${queue.length} target tracks (stopping at 80% daily quota)...`);
+  const parsedRatio = Number.parseFloat(process.env.PRE_RESOLVE_MAX_RATIO || "0.7");
+  const maxRatio = Number.isFinite(parsedRatio) ? Math.min(1, Math.max(0.05, parsedRatio)) : 0.7;
+  console.log(`Pre-resolving YouTube IDs for ${queue.length} target tracks (stopping at ${Math.round(maxRatio * 100)}% daily quota)...`);
   let resolvedCount = 0;
   let quotaStopped = false;
 
   for (const track of queue) {
     const status = await getYoutubeQuotaStatus();
-    if (status.unitsUsed >= status.dailyLimit * 0.8) {
+    if (status.unitsUsed >= status.dailyLimit * maxRatio) {
       console.log(
-        `Stopping pre-resolution cleanly at 80% daily budget (${status.unitsUsed}/${status.dailyLimit}).`
+        `Stopping pre-resolution cleanly at configured daily budget (${status.unitsUsed}/${status.dailyLimit}).`
       );
       quotaStopped = true;
       break;
@@ -71,7 +73,7 @@ async function main() {
     const res = await resolveYouTubeVideoId(track.title, track.artistName, {
       trackId: track.id,
       durationMs: track.durationMs,
-      maxQuotaRatio: 0.8,
+      maxQuotaRatio: maxRatio,
       writeSeed: true,
     });
 

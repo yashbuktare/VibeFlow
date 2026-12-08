@@ -33,6 +33,21 @@ export const metadata: Metadata = {
   description:
     "Your room, everyone's beat. Scan a QR, queue songs from any phone, send shoutouts, and let the crowd run the party across every era.",
   manifest: "/manifest.json",
+  applicationName: "VibeFlow",
+  category: "music",
+  openGraph: {
+    title: "VibeFlow — Drop the Aux. Rule the Night.",
+    description: "Discover music across eras and build collaborative party rooms where everyone gets a vote.",
+    siteName: "VibeFlow",
+    type: "website",
+    images: [{ url: "/icon.svg", width: 512, height: 512, alt: "VibeFlow" }],
+  },
+  twitter: {
+    card: "summary",
+    title: "VibeFlow — Drop the Aux. Rule the Night.",
+    description: "Discover music across eras and build collaborative party rooms.",
+    images: ["/icon.svg"],
+  },
   icons: {
     icon: "/icon.svg",
     apple: "/icon.svg",

@@ -9,7 +9,8 @@ import {
 } from "@/lib/music/metadataUtils";
 import { expandSearchQueries, matchesHinglishQuery } from "@/lib/music/transliterate";
 import { sanitizePartyText } from "@/lib/security/profanity";
-import { inferLanguage } from "@/lib/music/taxonomy";
+import { inferGenre, inferLanguage } from "@/lib/music/taxonomy";
+import { curateTrackGenre } from "@/lib/music/genreCuration";
 import {
   detectLanguageWithConfidence,
   normalizeTrackToCatalog,
@@ -109,6 +110,48 @@ describe("catalog metadata, transliteration, and security", () => {
     expect(inferLanguage("गुलाबी साड़ी", "english", "Sanju Rathod Marathi")).toBe("marathi");
     expect(inferLanguage("कबीरा", "english", "Pritam")).toBe("hindi");
     expect(inferLanguage("Rowdy Baby", "english", "Dhanush Tamil")).toBe("tamil");
+  });
+
+  it("keeps folk and film soundtracks out of Indie and requires independent-release evidence", () => {
+    expect(
+      curateTrackGenre({
+        title: "Ae Maanpuru Mangaiyae",
+        albumTitle: "Guru (Original Motion Picture Soundtrack) [Tamil Version]",
+        genre: "indie",
+        artists: [{ name: "A.R. Rahman" }],
+      })
+    ).toBe("soundtrack");
+
+    expect(
+      curateTrackGenre({
+        title: "Khadi Neem Ke Niche",
+        albumTitle: "Chudi Chamke (Rajasthani Folk Songs)",
+        genre: "indie",
+        artists: [{ name: "Seema Mishra" }],
+      })
+    ).toBe("folk");
+
+    expect(
+      curateTrackGenre({
+        title: "Dhairya",
+        albumTitle: "Dhairya - Single",
+        genre: "indie",
+        artists: [{ name: "Sajjan Raj Vaidya" }],
+      })
+    ).toBe("indie");
+
+    expect(
+      curateTrackGenre({
+        title: "Manipuri",
+        albumTitle: "The Sound Of India",
+        genre: "indie",
+        artists: [{ name: "Nizam Kharda" }],
+      })
+    ).toBe("pop");
+
+    expect(inferGenre("Folk")).toBe("folk");
+    expect(inferGenre("Original Motion Picture Soundtrack")).toBe("soundtrack");
+    expect(inferGenre("Singer/Songwriter")).toBe("pop");
   });
 
   it("sanitizePartyText blocks profanity including obfuscated terms", () => {

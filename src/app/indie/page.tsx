@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Disc3, Headphones, RefreshCw, Sparkles } from "lucide-react";
 import { TrackCard } from "@/components/player/TrackCard";
-import { usePlayer } from "@/context/PlayerContext";
 import type { Track } from "@/types/music";
 
 export default function IndieDropPage() {

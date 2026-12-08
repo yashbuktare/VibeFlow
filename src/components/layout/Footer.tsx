@@ -14,11 +14,11 @@ export function Footer() {
             <span className="font-black text-white tracking-tight">VibeFlow</span>
           </Link>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            Aux ki ladai khatam. India&apos;s shared party jukebox &mdash; host plays on Spotify,
-            YouTube, or fallback previews while everyone queues, votes &amp; plays together.
+            Where the crowd runs the speaker &mdash; one room QR lets every guest queue tracks,
+            send dedications, and keep the night flowing together.
           </p>
           <p className="text-[11px] text-zinc-500">
-            Audio playback via host-connected YouTube IFrame / Spotify Web Playback SDK; catalog metadata &amp; synced lyrics via Apple Search, Audius, Spotify, and LRCLIB.
+            Streams on the host&apos;s YouTube or Spotify deck, with Audius open tracks, labelled 30s fallback previews, and synced lyrics powered by LRCLIB &amp; Apple metadata.
           </p>
         </div>
 

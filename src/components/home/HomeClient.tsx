@@ -211,15 +211,15 @@ export function HomeClient({ initialSections }: HomeClientProps) {
               transition={{ delay: 0.05 }}
               className="font-display text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.06] text-white"
             >
-              Aux ki ladai khatam.{" "}
+              Your room. Everyone&apos;s beat.{" "}
               <span className="bg-gradient-to-r from-[#ff6b2b] via-amber-400 to-orange-300 bg-clip-text text-transparent">
-                Scan, add, vote, party.
+                Scan, queue, vote, turn up.
               </span>
             </motion.h1>
 
             <p className="text-base sm:text-lg text-zinc-300 max-w-2xl leading-relaxed">
-              Every guest controls the speaker queue right from their phone browser—zero cables,
-              zero downloads, zero login wall for guests.
+              Pass the vibe, not the cable. Guests scan a single QR from any phone browser to add
+              songs, drop live dedications, and shape the queue together—zero downloads or logins.
             </p>
 
             {/* Primary Dual Action: Start a Room + Enter 4-6 char Room Code */}

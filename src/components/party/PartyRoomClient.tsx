@@ -463,7 +463,7 @@ export function PartyRoomClient({
   const handleWhatsAppShare = () => {
     if (!party) return;
     const roomUrl = `${window.location.origin}/r/${code}`;
-    const text = `🎶 ${party.hostName}'s ${party.title} — tap to join!\nAux ki ladai khatam: scan/tap to add songs & vote live 🔥\n${roomUrl} (Code: ${party.code})`;
+    const text = `🎶 ${party.hostName}'s ${party.title} — tap to join!\nPass the vibe, not the cable: tap to queue songs & vote live 🔥\n${roomUrl} (Code: ${party.code})`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   };
 

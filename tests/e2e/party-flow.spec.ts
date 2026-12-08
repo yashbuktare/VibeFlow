@@ -76,7 +76,7 @@ test("create-room -> guest join -> add song -> vote -> vote-to-skip", async ({ p
   // Verify 360px mobile viewport homepage layout & <= 6 sections
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Aux ki ladai khatam/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /Your room\. Everyone's beat/i })).toBeVisible({
     timeout: 10_000,
   });
   const sectionCount = await page.locator("main section").count();

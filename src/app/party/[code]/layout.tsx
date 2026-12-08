@@ -17,7 +17,7 @@ export async function generateMetadata({
     ? `${party.hostName}'s ${occasionLabel} Room — tap to join`
     : `Join Party Room ${normalized} | VibeFlow`;
   const description =
-    "Aux ki ladai khatam. Tap to queue Bollywood, Punjabi & Desi hits from your phone and vote live — no login required.";
+    "Pass the vibe, not the cable. Tap to queue tracks from your phone, send dedications, and vote live — no login required.";
   const ogImage = `/api/party/${encodeURIComponent(normalized)}/og`;
 
   return {

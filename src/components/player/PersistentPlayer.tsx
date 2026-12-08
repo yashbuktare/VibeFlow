@@ -145,6 +145,7 @@ export function PersistentPlayer() {
     playbackNotice,
     quotaExceeded,
     youtubeMode,
+    spotifyConnected,
     authGateOpen,
     setAuthGateOpen,
     registerYtContainer,
@@ -1244,17 +1245,30 @@ export function PersistentPlayer() {
                 >
                   {currentTrack.title}
                 </button>
-                {isPreviewFallback ? (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-700/60 border border-zinc-500/40 text-[9px] font-bold uppercase tracking-wider text-zinc-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
-                    30s preview
-                  </span>
-                ) : (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[9px] font-bold uppercase tracking-wider text-emerald-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    Full track
-                  </span>
-                )}
+                {(() => {
+                  const isFullBarTrack =
+                    !isPreviewFallback &&
+                    (youtubeMode ||
+                      spotifyConnected ||
+                      Boolean(
+                        currentTrack.playbackType === "youtube_full" ||
+                          currentTrack.playbackType === "audius_full" ||
+                          currentTrack.isFullTrack ||
+                          currentTrack.youtubeVideoId
+                      )) &&
+                    !(duration > 0 && duration <= 35 && !youtubeMode && !spotifyConnected);
+                  return !isFullBarTrack ? (
+                    <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-700/60 border border-zinc-500/40 text-[9px] font-bold uppercase tracking-wider text-zinc-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
+                      30s preview
+                    </span>
+                  ) : (
+                    <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      Full track
+                    </span>
+                  );
+                })()}
               </div>
               <div className="flex items-center gap-1.5 min-w-0">
                 <Link

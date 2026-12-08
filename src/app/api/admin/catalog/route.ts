@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/session";
-import { catalogStore } from "@/lib/catalog/store";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
+import { catalogStore, seedSupabaseFromBundledCatalog } from "@/lib/catalog/store";
 import { LANGUAGES } from "@/lib/music/taxonomy";
 import type { LanguageSlug } from "@/types/music";
 
@@ -17,9 +18,14 @@ const patchSchema = z.object({
   title: z.string().min(1).max(200).optional(),
 });
 
-const importSchema = z.object({
-  csv: z.string().min(10).max(100_000),
-});
+const importSchema = z.union([
+  z.object({
+    action: z.literal("seed_bundle"),
+  }),
+  z.object({
+    csv: z.string().min(10).max(100_000),
+  }),
+]);
 
 async function requireAdmin() {
   const user = await getCurrentUser();
@@ -71,6 +77,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Valid CSV text is required" }, { status: 400 });
   }
 
-  const result = await catalogStore.importEditorialCsv(parsed.data.csv);
+  if ("action" in parsed.data && parsed.data.action === "seed_bundle") {
+    const admin = createSupabaseAdminClient();
+    if (!admin) {
+      return NextResponse.json({ importedTracks: 0, updatedCollections: 0, message: "Running on local catalog seed already." });
+    }
+    const res = await seedSupabaseFromBundledCatalog(admin);
+    return NextResponse.json({
+      importedTracks: res.tracksSeeded,
+      updatedCollections: res.collectionsSeeded,
+    });
+  }
+
+  const csvPayload = "csv" in parsed.data ? parsed.data.csv : "";
+  const result = await catalogStore.importEditorialCsv(csvPayload);
   return NextResponse.json(result, { status: 201 });
 }

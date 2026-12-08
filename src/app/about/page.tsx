@@ -8,7 +8,7 @@ export default function AboutPage() {
         About VibeFlow
       </span>
       <h1 className="text-3xl sm:text-4xl font-black text-white">
-        Aux ki ladai khatam. Scan, add, vote, party.
+        Your room. Everyone&apos;s beat. Scan, queue, vote, turn up.
       </h1>
       <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
         VibeFlow turns the host&apos;s speaker or living room TV into a collaborative No-Aux party jukebox. Guests scan a QR code from their own phones with zero app downloads or signups, request Bollywood, regional Indian, retro or global songs, attach full-screen dedication notes, play live Antakshari and Guess the Era trivia, and shape the queue fairly through round-robin voting.

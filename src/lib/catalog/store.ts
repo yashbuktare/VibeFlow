@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import seedCatalogJson from "@/data/catalog-seed.json";
 import { assertProductionDatabase, isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { DECADES, inferGenre } from "@/lib/music/taxonomy";
@@ -43,29 +44,150 @@ export interface LocalCatalogFile {
 
 const RUNTIME_CATALOG_PATH = path.join(process.cwd(), ".vibeflow-data", "catalog.json");
 const SEED_CATALOG_PATH = path.join(process.cwd(), "src", "data", "catalog-seed.json");
+const BUNDLED_SEED = seedCatalogJson as unknown as LocalCatalogFile;
+
+let supabaseSeededCheckDone = false;
+let seedingPromise: Promise<void> | null = null;
+
+async function ensureSupabaseSeeded(
+  admin: NonNullable<ReturnType<typeof createSupabaseAdminClient>>
+): Promise<void> {
+  if (supabaseSeededCheckDone) return;
+  if (seedingPromise) return seedingPromise;
+
+  seedingPromise = (async () => {
+    try {
+      const { count } = await admin
+        .from("tracks")
+        .select("id", { count: "exact", head: true });
+      if ((count || 0) > 0) {
+        supabaseSeededCheckDone = true;
+        return;
+      }
+      await seedSupabaseFromBundledCatalog(admin);
+      supabaseSeededCheckDone = true;
+    } catch {
+      // ignore and allow fallback read from bundled seed
+    } finally {
+      seedingPromise = null;
+    }
+  })();
+
+  return seedingPromise;
+}
+
+export async function seedSupabaseFromBundledCatalog(
+  admin: NonNullable<ReturnType<typeof createSupabaseAdminClient>>
+): Promise<{ tracksSeeded: number; collectionsSeeded: number }> {
+  const artists = Object.values(BUNDLED_SEED.artists || {});
+  const tracks = Object.values(BUNDLED_SEED.tracks || {});
+  const collections = Object.values(BUNDLED_SEED.collections || {});
+
+  for (let i = 0; i < artists.length; i += 200) {
+    const slice = artists.slice(i, i + 200).map((a) => ({
+      id: a.id,
+      name: a.name,
+      normalized_name: a.normalizedName,
+      image_url: a.imageUrl || "",
+      provider_ids: a.providerIds || {},
+    }));
+    await admin.from("catalog_artists").upsert(slice, { onConflict: "id" });
+  }
+
+  for (let i = 0; i < tracks.length; i += 200) {
+    const slice = tracks.slice(i, i + 200).map((t) => ({
+      id: t.id,
+      title: t.title,
+      normalized_title: t.normalizedTitle,
+      album_title: t.albumTitle || "Single",
+      artwork_url: t.artworkUrl || "",
+      preview_url: t.previewUrl || null,
+      external_url: t.externalUrl || "",
+      duration_ms: t.durationMs || 210000,
+      hook_start_sec: t.hookStartSec || 45,
+      decade: t.decade || "2020-2026",
+      language: t.language,
+      language_source: t.languageSource || "heuristic",
+      language_confidence: t.languageConfidence ?? 0.5,
+      original_year: t.originalYear || t.releaseYear || 2020,
+      release_year: t.releaseYear || t.originalYear || 2020,
+      genre: t.genre || "pop",
+      primary_artist_id: t.primaryArtistId || null,
+      playback_type: t.playbackType || "preview_only",
+      youtube_video_id: t.youtubeVideoId || null,
+      youtube_resolved_at: t.youtubeResolvedAt || null,
+      provider_ids: t.providerIds || {},
+      verified: Boolean(t.verified),
+      hidden: Boolean(t.hidden),
+      play_count: t.playCount || 0,
+    }));
+    await admin.from("tracks").upsert(slice, { onConflict: "id" });
+
+    const linkSlice = tracks.slice(i, i + 200).flatMap((t) =>
+      (t.artists || []).map((a, idx) => ({
+        track_id: t.id,
+        artist_id: a.id,
+        role: a.role,
+        position: idx,
+      }))
+    );
+    if (linkSlice.length > 0) {
+      await admin
+        .from("track_artists")
+        .upsert(linkSlice, { onConflict: "track_id,artist_id,role" });
+    }
+  }
+
+  const validIds = new Set(tracks.map((t) => t.id));
+  for (const col of collections) {
+    await admin.from("collections").upsert(
+      {
+        id: col.id,
+        slug: col.slug,
+        type: col.type,
+        title: col.title,
+        subtitle: col.subtitle || "",
+        badge: col.badge || "",
+        rules: col.rules || {},
+      },
+      { onConflict: "id" }
+    );
+    await admin.from("collection_tracks").delete().eq("collection_id", col.id);
+    const links = (col.trackIds || [])
+      .filter((tid) => validIds.has(tid))
+      .map((tid, idx) => ({
+        collection_id: col.id,
+        track_id: tid,
+        position: idx,
+      }));
+    if (links.length > 0) {
+      await admin.from("collection_tracks").insert(links);
+    }
+  }
+
+  return { tracksSeeded: tracks.length, collectionsSeeded: collections.length };
+}
 
 function readCatalogFile(): LocalCatalogFile {
   assertProductionDatabase();
-  for (const candidate of [RUNTIME_CATALOG_PATH, SEED_CATALOG_PATH]) {
-    if (fs.existsSync(candidate)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(candidate, "utf8")) as Partial<LocalCatalogFile>;
-        return {
-          artists: parsed.artists || {},
-          tracks: parsed.tracks || {},
-          collections: parsed.collections || {},
-          updatedAt: parsed.updatedAt || new Date().toISOString(),
-        };
-      } catch {
-        // continue to fallback
-      }
+  if (fs.existsSync(RUNTIME_CATALOG_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(RUNTIME_CATALOG_PATH, "utf8")) as Partial<LocalCatalogFile>;
+      return {
+        artists: parsed.artists || {},
+        tracks: parsed.tracks || {},
+        collections: parsed.collections || {},
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
+    } catch {
+      // fall back to bundled seed
     }
   }
   return {
-    artists: {},
-    tracks: {},
-    collections: {},
-    updatedAt: new Date().toISOString(),
+    artists: BUNDLED_SEED.artists || {},
+    tracks: BUNDLED_SEED.tracks || {},
+    collections: BUNDLED_SEED.collections || {},
+    updatedAt: BUNDLED_SEED.updatedAt || new Date().toISOString(),
   };
 }
 
@@ -334,58 +456,57 @@ export const catalogStore = {
   }> {
     const admin = createSupabaseAdminClient();
     if (isSupabaseConfigured() && admin) {
+      await ensureSupabaseSeeded(admin);
       const { data: colRow } = await admin
         .from("collections")
         .select("*")
         .eq("slug", slug)
         .maybeSingle();
-      if (!colRow) return { collection: null, tracks: [] };
+      if (colRow) {
+        const { data: linkRows } = await admin
+          .from("collection_tracks")
+          .select("track_id, position")
+          .eq("collection_id", colRow.id)
+          .order("position", { ascending: true });
 
-      const { data: linkRows } = await admin
-        .from("collection_tracks")
-        .select("track_id, position")
-        .eq("collection_id", colRow.id)
-        .order("position", { ascending: true });
+        const trackIds = (linkRows || []).map((l) => String(l.track_id));
+        if (trackIds.length > 0) {
+          let tQuery = admin.from("tracks").select("*").in("id", trackIds);
+          if (!includeUnverified) tQuery = tQuery.eq("verified", true).eq("hidden", false);
+          const { data: trackRows } = await tQuery;
+          const hydrated = await hydrateRowsWithArtists(admin, trackRows || []);
+          const map = new Map(hydrated.map((t) => [t.id, catalogRecordToTrack(t)]));
+          const ordered = trackIds
+            .map((id) => map.get(id))
+            .filter((t): t is Track => Boolean(t));
 
-      const trackIds = (linkRows || []).map((l) => String(l.track_id));
-      if (trackIds.length === 0) {
-        return {
-          collection: {
-            id: String(colRow.id),
-            slug: String(colRow.slug),
-            type: colRow.type as CatalogCollectionType,
-            title: String(colRow.title),
-            subtitle: String(colRow.subtitle || ""),
-            badge: String(colRow.badge || ""),
-            rules: (colRow.rules as Record<string, unknown>) || {},
-            trackIds: [],
-          },
-          tracks: [],
-        };
+          if (ordered.length > 0) {
+            return {
+              collection: {
+                id: String(colRow.id),
+                slug: String(colRow.slug),
+                type: colRow.type as CatalogCollectionType,
+                title: String(colRow.title),
+                subtitle: String(colRow.subtitle || ""),
+                badge: String(colRow.badge || ""),
+                rules: (colRow.rules as Record<string, unknown>) || {},
+                trackIds,
+              },
+              tracks: ordered,
+            };
+          }
+        }
       }
-
-      let tQuery = admin.from("tracks").select("*").in("id", trackIds);
-      if (!includeUnverified) tQuery = tQuery.eq("verified", true).eq("hidden", false);
-      const { data: trackRows } = await tQuery;
-      const hydrated = await hydrateRowsWithArtists(admin, trackRows || []);
-      const map = new Map(hydrated.map((t) => [t.id, catalogRecordToTrack(t)]));
-      const ordered = trackIds
-        .map((id) => map.get(id))
-        .filter((t): t is Track => Boolean(t));
-
-      return {
-        collection: {
-          id: String(colRow.id),
-          slug: String(colRow.slug),
-          type: colRow.type as CatalogCollectionType,
-          title: String(colRow.title),
-          subtitle: String(colRow.subtitle || ""),
-          badge: String(colRow.badge || ""),
-          rules: (colRow.rules as Record<string, unknown>) || {},
-          trackIds,
-        },
-        tracks: ordered,
-      };
+      // Safe fallback to read-only bundled catalog if Supabase collections weren't seeded yet
+      const col = BUNDLED_SEED.collections?.[slug] || null;
+      if (!col) return { collection: null, tracks: [] };
+      const tracks = col.trackIds
+        .map((id) => BUNDLED_SEED.tracks?.[id])
+        .filter((t): t is CatalogTrackRecord =>
+          Boolean(t && (includeUnverified || (t.verified && !t.hidden && t.primaryArtistId !== "artist-unknown")))
+        )
+        .map(catalogRecordToTrack);
+      return { collection: col, tracks };
     }
 
     const file = readCatalogFile();
@@ -418,6 +539,7 @@ export const catalogStore = {
     const admin = createSupabaseAdminClient();
 
     if (isSupabaseConfigured() && admin) {
+      await ensureSupabaseSeeded(admin);
       let moodTrackIds: string[] | null = null;
       if (filters.mood) {
         const colRes = await this.getCollectionTracks(`mood-${filters.mood}`);
@@ -448,6 +570,26 @@ export const catalogStore = {
 
       const { data: rows } = await q;
       candidates = await hydrateRowsWithArtists(admin, rows || []);
+      if (candidates.length === 0) {
+        // Check if Supabase DB has zero tracks at all; if so serve read-only bundled verified tracks
+        const { count } = await admin.from("tracks").select("id", { count: "exact", head: true });
+        if ((count || 0) === 0) {
+          let moodSet: Set<string> | null = null;
+          if (filters.mood && BUNDLED_SEED.collections?.[`mood-${filters.mood}`]) {
+            moodSet = new Set(BUNDLED_SEED.collections[`mood-${filters.mood}`].trackIds);
+          }
+          const dec = filters.decade ? DECADES.find((d) => d.slug === filters.decade) : undefined;
+          candidates = Object.values(BUNDLED_SEED.tracks || {}).filter((t) => {
+            if (!t.verified || t.hidden || t.primaryArtistId === "artist-unknown") return false;
+            if (moodSet && !moodSet.has(t.id)) return false;
+            if (filters.language && t.language !== filters.language) return false;
+            if (filters.genre && t.genre !== filters.genre) return false;
+            if (dec && (t.originalYear < dec.startYear || t.originalYear > dec.endYear)) return false;
+            if (filters.fullOnly && t.playbackType === "preview_only") return false;
+            return true;
+          });
+        }
+      }
     } else {
       const file = readCatalogFile();
       let moodSet: Set<string> | null = null;

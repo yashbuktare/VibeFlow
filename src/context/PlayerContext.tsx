@@ -768,8 +768,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // 2. Local offline tracks or Audius full-length MP3s play natively in <audio>
+      // 2. Directly play already-resolved permanent YouTube video ID (zero quota spent)
+      if (autoPlay && track.youtubeVideoId) {
+        await startYouTubeVideo(track.youtubeVideoId, [track.youtubeVideoId], track);
+        void fadeInCurrentAudio();
+        return;
+      }
+
+      // 3. Local offline tracks or Audius full-length MP3s play natively in <audio>
       if (track.provider === "local" || track.isFullTrack || !autoPlay) {
+        if (
+          !autoPlay &&
+          !track.isFullTrack &&
+          !track.youtubeVideoId &&
+          track.playbackType !== "audius_full" &&
+          track.playbackType !== "youtube_full"
+        ) {
+          setIsPreviewFallback(true);
+        }
         await playHtmlAudioFallback(track, autoPlay);
         if (autoPlay) void fadeInCurrentAudio();
         return;

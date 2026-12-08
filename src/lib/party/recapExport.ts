@@ -96,7 +96,7 @@ export async function exportPartyRecapStory(party: PartySession): Promise<Blob |
     (typeof window !== "undefined" ? window.location.host : "") || "vibeflow.party";
   ctx.fillStyle = "#fbbf24";
   ctx.font = "800 34px sans-serif";
-  ctx.fillText("Aux ki ladai khatam. Scan, add, vote, party.", 104, 1790);
+  ctx.fillText("Your room. Everyone's beat. Scan, queue, vote, turn up.", 104, 1790);
   ctx.fillStyle = "#d4d4d8";
   ctx.font = "600 28px monospace";
   ctx.fillText(hostLabel, 104, 1840);

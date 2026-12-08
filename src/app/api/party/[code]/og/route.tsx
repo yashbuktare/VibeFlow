@@ -82,7 +82,7 @@ export async function GET(
             {subtitle}
           </div>
           <div style={{ display: "flex", fontSize: 30, color: "#d6cec2" }}>
-            {"Aux ki ladai khatam. Scan, add songs from your phone & vote live!"}
+            {"Your room, everyone's beat. Scan, queue songs & vote live!"}
           </div>
         </div>
 

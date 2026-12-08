@@ -29,9 +29,9 @@ const syneDisplay = Syne({
 });
 
 export const metadata: Metadata = {
-  title: "VibeFlow — No-Aux Party Jukebox & Music Discovery",
+  title: "VibeFlow — Drop the Aux. Rule the Night.",
   description:
-    "Aux ki ladai khatam. Scan QR, add songs, vote live & host Indian house parties with synced lyrics across 1930s–2026 eras.",
+    "Your room, everyone's beat. Scan a QR, queue songs from any phone, send shoutouts, and let the crowd run the party across every era.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",

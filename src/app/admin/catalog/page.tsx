@@ -149,12 +149,35 @@ export default function AdminCatalogPage() {
           onChange={(e) => setCsvText(e.target.value)}
           className="w-full rounded-2xl bg-[#0e0c0a] border border-white/15 p-3 text-xs font-mono text-zinc-200 focus:border-[#ff6b2b] focus:outline-none"
         />
-        <button
-          type="submit"
-          className="px-5 py-2.5 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-xs font-black text-black transition"
-        >
-          Import Curated Editorial List
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            className="px-5 py-2.5 rounded-full bg-[#ff6b2b] hover:bg-[#ff7e47] text-xs font-black text-black transition"
+          >
+            Import Curated Editorial List
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              setImportStatus("Syncing built-in catalog seed to Supabase...");
+              const res = await fetch("/api/admin/catalog", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "seed_bundle" }),
+              });
+              const data = await res.json();
+              setImportStatus(
+                res.ok
+                  ? `Synced ${data.importedTracks} tracks and ${data.updatedCollections} collections to Supabase.`
+                  : data.error || "Sync failed"
+              );
+              await load();
+            }}
+            className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-amber-200 transition"
+          >
+            Sync Built-in Seed to Supabase
+          </button>
+        </div>
       </form>
 
       {/* Filter & Search Bar */}

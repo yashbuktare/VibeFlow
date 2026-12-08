@@ -4,6 +4,7 @@ import seedCatalogJson from "@/data/catalog-seed.json";
 import { assertProductionDatabase, isSupabaseConfigured } from "@/lib/env";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { DECADES, inferGenre } from "@/lib/music/taxonomy";
+import { curateTrackGenre } from "@/lib/music/genreCuration";
 import { cleanMetadataText } from "@/lib/music/metadataUtils";
 import { matchesHinglishQuery } from "@/lib/music/transliterate";
 import {
@@ -559,7 +560,6 @@ export const catalogStore = {
 
       if (moodTrackIds) q = q.in("id", moodTrackIds);
       if (filters.language) q = q.eq("language", filters.language);
-      if (filters.genre) q = q.eq("genre", filters.genre);
       if (filters.decade) {
         const dec = DECADES.find((d) => d.slug === filters.decade);
         if (dec) q = q.gte("original_year", dec.startYear).lte("original_year", dec.endYear);
@@ -583,8 +583,7 @@ export const catalogStore = {
             if (!t.verified || t.hidden || t.primaryArtistId === "artist-unknown") return false;
             if (moodSet && !moodSet.has(t.id)) return false;
             if (filters.language && t.language !== filters.language) return false;
-            if (filters.genre && t.genre !== filters.genre) return false;
-            if (dec && (t.originalYear < dec.startYear || t.originalYear > dec.endYear)) return false;
+                if (dec && (t.originalYear < dec.startYear || t.originalYear > dec.endYear)) return false;
             if (filters.fullOnly && t.playbackType === "preview_only") return false;
             return true;
           });
@@ -602,11 +601,19 @@ export const catalogStore = {
         if (!t.verified || t.hidden || t.primaryArtistId === "artist-unknown") return false;
         if (moodSet && !moodSet.has(t.id)) return false;
         if (filters.language && t.language !== filters.language) return false;
-        if (filters.genre && t.genre !== filters.genre) return false;
         if (dec && (t.originalYear < dec.startYear || t.originalYear > dec.endYear)) return false;
         if (filters.fullOnly && t.playbackType === "preview_only") return false;
         return true;
       });
+    }
+
+    // Reclassify legacy broad "indie" tags from explicit release metadata before applying genre filters.
+    candidates = candidates.map((track) => ({
+      ...track,
+      genre: curateTrackGenre(track),
+    }));
+    if (filters.genre) {
+      candidates = candidates.filter((track) => track.genre === filters.genre);
     }
 
     if (filters.query?.trim()) {

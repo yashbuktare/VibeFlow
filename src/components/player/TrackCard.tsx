@@ -243,7 +243,9 @@ export function TrackCard({
         </span>
         <div className="flex items-center gap-1 relative">
           <button
+            type="button"
             onClick={() => void toggleFavoriteSong(track)}
+            aria-label={`${favorited ? "Remove" : "Add"} ${track.title} ${favorited ? "from" : "to"} favorites`}
             className={`p-1.5 rounded-lg transition ${
               favorited ? "text-pink-400" : "text-zinc-400 hover:text-white"
             }`}
@@ -252,7 +254,9 @@ export function TrackCard({
             <Heart className={`w-3.5 h-3.5 ${favorited ? "fill-current" : ""}`} />
           </button>
           <button
+            type="button"
             onClick={() => addToQueue(track)}
+            aria-label={`Add ${track.title} to queue`}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-white"
             title="Add to Queue"
           >
@@ -260,7 +264,9 @@ export function TrackCard({
           </button>
           {activePartyCode && (
             <button
+              type="button"
               onClick={() => void handleSendToParty()}
+              aria-label={`Send ${track.title} to party ${activePartyCode}`}
               className={`p-1.5 rounded-lg transition ${
                 sentToParty ? "text-emerald-400" : "text-zinc-400 hover:text-pink-300"
               }`}
@@ -271,7 +277,10 @@ export function TrackCard({
           )}
           {playlists.length > 0 && (
             <button
+              type="button"
               onClick={() => setMenuOpen((o) => !o)}
+              aria-label={`Add ${track.title} to playlist`}
+              aria-expanded={menuOpen}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white"
               title="Add to Playlist"
             >
@@ -282,6 +291,7 @@ export function TrackCard({
             href={track.externalUrl}
             target="_blank"
             rel="noreferrer"
+            aria-label={`Open official source for ${track.title}`}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-white"
             title="Open official provider link"
           >

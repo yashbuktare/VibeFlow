@@ -41,8 +41,13 @@ export default function IndieDropPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadTracks(controller.signal);
-    return () => controller.abort();
+    const timer = window.setTimeout(() => {
+      void loadTracks(controller.signal);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [loadTracks]);
 
   return (

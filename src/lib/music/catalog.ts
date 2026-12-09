@@ -182,7 +182,7 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
       });
 
     let discovered = dedupeTracks([...ownedMatches, ...providerTracks]).filter(
-      (track) => track.genre === "indie"
+      (track) => track.genre === "indie" && !lowQualityMetadata.test(track.title)
     );
     if (filters.language) {
       discovered = discovered.filter((track) => track.language === filters.language);

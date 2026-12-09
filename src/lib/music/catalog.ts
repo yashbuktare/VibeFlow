@@ -86,30 +86,43 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   // Rotate seed groups by page so users can keep discovering new artists without loosening genre quality.
   if (!filters.query?.trim() && filters.genre === "indie") {
     const indieSeeds = [
-      "Indian indie music",
-      "Anuv Jain Prateek Kuhad",
-      "The Local Train When Chai Met Toast",
-      "Bipul Chettri Sajjan Raj Vaidya",
-      "Taba Chake Parekh Singh",
-      "Ritviz The Yellow Diary",
-      "Lifafa Peter Cat Recording Co",
-      "The F16s Parvaaz",
-      "Cigarettes After Sex Tame Impala",
-      "Arctic Monkeys The 1975",
-      "Clairo beabadoobee Mitski",
-      "Bon Iver Phoebe Bridgers",
-      "Swarathma Agam Avial",
-      "Ankur Tewari OAFF Savera",
-      "Mac DeMarco Vampire Weekend",
-      "The Strokes Florence and the Machine",
+      "Anuv Jain",
+      "Prateek Kuhad",
+      "The Local Train",
+      "When Chai Met Toast",
+      "Bipul Chettri",
+      "Sajjan Raj Vaidya",
+      "Taba Chake",
+      "Parekh and Singh",
+      "Ritviz",
+      "The Yellow Diary",
+      "Lifafa",
+      "Peter Cat Recording Co",
+      "The F16s",
+      "Parvaaz",
+      "Swarathma",
+      "Agam",
+      "OAFF",
+      "Ankur Tewari",
+      "Nucleya",
+      "The Doorbeen",
+      "Cigarettes After Sex",
+      "Tame Impala",
+      "Arctic Monkeys",
+      "The 1975",
+      "Clairo",
+      "beabadoobee",
+      "Mitski",
+      "Bon Iver",
+      "Phoebe Bridgers",
+      "Mac DeMarco",
+      "Vampire Weekend",
+      "The Strokes",
     ];
     const pageIndex = Math.floor(offset / limit);
     if (pageIndex >= Math.ceil(indieSeeds.length / 4)) return [];
     const seedStart = pageIndex * 4;
-    const pageSeeds = Array.from(
-      { length: 4 },
-      (_, index) => indieSeeds[(seedStart + index) % indieSeeds.length]
-    );
+    const pageSeeds = indieSeeds.slice(seedStart, seedStart + 4);
 
     const [itunesBatches, spotifyBatches, audiusBatches] = await Promise.all([
       filters.fullOnly
@@ -140,28 +153,32 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
       ),
     ]);
 
+    const lowQualityMetadata =
+      /\b(?:no copyright|playlist|podcast|interview|radio|top\s*\d+\s*picks|music blogs|full album|track\s*\d+|album\s*[:_])/i;
     const providerTracks = [
       ...itunesBatches.flat(),
       ...spotifyBatches.flat(),
       ...audiusBatches.flat(),
-    ].map((track) => {
-      const artistNames = track.artistName
-        .split(/\s*(?:,|&|\bfeat\.?\b|\bx\b)\s*/i)
-        .filter(Boolean)
-        .map((name) => ({ name }));
-      const genre = curateTrackGenre({
-        title: track.title,
-        albumTitle: track.albumTitle,
-        genre: track.genre,
-        artists: artistNames.length ? artistNames : [{ name: track.artistName }],
-        independentPlatform: track.provider === "audius",
+    ]
+      .filter((track) => !lowQualityMetadata.test(track.title))
+      .map((track) => {
+        const artistNames = track.artistName
+          .split(/\s*(?:,|&|\bfeat\.?\b|\bx\b)\s*/i)
+          .filter(Boolean)
+          .map((name) => ({ name }));
+        const genre = curateTrackGenre({
+          title: track.title,
+          albumTitle: track.albumTitle,
+          genre: track.genre,
+          artists: artistNames.length ? artistNames : [{ name: track.artistName }],
+          independentPlatform: track.provider === "audius" && track.genre === "indie",
+        });
+        return {
+          ...track,
+          genre,
+          moodTags: Array.from(new Set([...track.moodTags, genre])),
+        };
       });
-      return {
-        ...track,
-        genre,
-        moodTags: Array.from(new Set([...track.moodTags, genre])),
-      };
-    });
 
     let discovered = dedupeTracks([...ownedMatches, ...providerTracks]).filter(
       (track) => track.genre === "indie"

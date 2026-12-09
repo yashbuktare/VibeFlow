@@ -6,6 +6,7 @@ import { searchItunesTracks } from "@/lib/music/itunes";
 import { searchSpotifyTracks } from "@/lib/music/spotify";
 import { DECADES, GENRES, LANGUAGES, PARTY_MOODS } from "@/lib/music/taxonomy";
 import { dedupeTracksGlobal } from "@/lib/music/metadataUtils";
+import { curateTrackGenre } from "@/lib/music/genreCuration";
 import { expandSearchQueries, matchesHinglishQuery } from "@/lib/music/transliterate";
 import type {
   DecadeSlug,
@@ -80,6 +81,108 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
     limit,
     offset,
   });
+
+  // Indie is a discovery genre: combine the verified catalog with fresh provider results.
+  // Rotate seed groups by page so users can keep discovering new artists without loosening genre quality.
+  if (!filters.query?.trim() && filters.genre === "indie") {
+    const indieSeeds = [
+      "Indian indie music",
+      "Anuv Jain Prateek Kuhad",
+      "The Local Train When Chai Met Toast",
+      "Bipul Chettri Sajjan Raj Vaidya",
+      "Taba Chake Parekh Singh",
+      "Ritviz The Yellow Diary",
+      "Lifafa Peter Cat Recording Co",
+      "The F16s Parvaaz",
+      "Cigarettes After Sex Tame Impala",
+      "Arctic Monkeys The 1975",
+      "Clairo beabadoobee Mitski",
+      "Bon Iver Phoebe Bridgers",
+      "Swarathma Agam Avial",
+      "Ankur Tewari OAFF Savera",
+      "Mac DeMarco Vampire Weekend",
+      "The Strokes Florence and the Machine",
+    ];
+    const pageIndex = Math.floor(offset / limit);
+    const seedStart = (pageIndex * 4) % indieSeeds.length;
+    const pageSeeds = Array.from(
+      { length: 4 },
+      (_, index) => indieSeeds[(seedStart + index) % indieSeeds.length]
+    );
+
+    const [itunesBatches, spotifyBatches, audiusBatches] = await Promise.all([
+      filters.fullOnly
+        ? Promise.resolve([])
+        : Promise.all(
+            pageSeeds.map((seed) =>
+              searchItunesTracks(seed, {
+                country: "IN",
+                limit: 18,
+                languageHint: filters.language || undefined,
+              })
+            )
+          ),
+      filters.fullOnly
+        ? Promise.resolve([])
+        : Promise.all(
+            pageSeeds.slice(0, 3).map((seed) =>
+              searchSpotifyTracks(seed, 12, filters.language || undefined)
+            )
+          ),
+      Promise.all(
+        pageSeeds.slice(0, 2).map((seed) =>
+          searchAudiusTracks(seed, {
+            limit: 12,
+            languageHint: filters.language || undefined,
+          })
+        )
+      ),
+    ]);
+
+    const providerTracks = [
+      ...itunesBatches.flat(),
+      ...spotifyBatches.flat(),
+      ...audiusBatches.flat(),
+    ].map((track) => {
+      const artistNames = track.artistName
+        .split(/\\s*(?:,|&|\\bfeat\\.?\\b|\\bx\\b)\\s*/i)
+        .filter(Boolean)
+        .map((name) => ({ name }));
+      const genre = curateTrackGenre({
+        title: track.title,
+        albumTitle: track.albumTitle,
+        genre: track.genre,
+        artists: artistNames.length ? artistNames : [{ name: track.artistName }],
+        independentPlatform: track.provider === "audius",
+      });
+      return {
+        ...track,
+        genre,
+        moodTags: Array.from(new Set([...track.moodTags, genre])),
+      };
+    });
+
+    let discovered = dedupeTracks([...ownedMatches, ...providerTracks]).filter(
+      (track) => track.genre === "indie"
+    );
+    if (filters.language) {
+      discovered = discovered.filter((track) => track.language === filters.language);
+    }
+    if (filters.fullOnly) {
+      discovered = discovered.filter(
+        (track) => track.isFullTrack || track.provider === "audius"
+      );
+    }
+
+    discovered.sort((a, b) => {
+      const fullA = a.isFullTrack || a.provider === "audius" ? 1 : 0;
+      const fullB = b.isFullTrack || b.provider === "audius" ? 1 : 0;
+      if (fullA !== fullB) return fullB - fullA;
+      return Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl));
+    });
+
+    return discovered.slice(0, limit);
+  }
 
   // For browse/filter pages (no free-text query), serve ONLY from our verified owned catalog
   if (!filters.query?.trim()) {

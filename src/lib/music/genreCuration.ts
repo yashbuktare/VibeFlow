@@ -5,6 +5,7 @@ interface GenreCurationInput {
   albumTitle: string;
   genre: GenreSlug;
   artists: Array<{ name: string }>;
+  independentPlatform?: boolean;
 }
 
 const INDIE_ARTISTS = new Set([
@@ -93,6 +94,7 @@ export function curateTrackGenre(track: GenreCurationInput): GenreSlug {
   const hasIndependentArtist = artistNames.some((name) => INDIE_ARTISTS.has(name));
   if (hasIndependentArtist) return "indie";
 
+  if (track.independentPlatform) return "indie";
   if (track.genre !== "indie") return track.genre;
 
   const hasIndependentRelease = INDEPENDENT_RELEASE_CONTEXT.test(context);

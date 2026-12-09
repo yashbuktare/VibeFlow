@@ -768,6 +768,38 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      // Resolve an exact Audius full-track stream before falling back to a short preview.
+      // This keeps the catalogue intact while preferring a genuine audio-only full release.
+      if (autoPlay && !track.isFullTrack && track.provider !== "audius") {
+        try {
+          const audiusRes = await fetch(
+            `/api/music/audius?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}`
+          );
+          if (audiusRes.ok) {
+            const audiusData = (await audiusRes.json()) as {
+              streamUrl?: string | null;
+              matched?: boolean;
+              durationMs?: number;
+            };
+            if (audiusData.matched && audiusData.streamUrl) {
+              const audiusTrack: Track = {
+                ...track,
+                previewUrl: audiusData.streamUrl,
+                isFullTrack: true,
+                playbackType: "audius_full",
+                durationMs: audiusData.durationMs || track.durationMs,
+              };
+              setIsPreviewFallback(false);
+              await playHtmlAudioFallback(audiusTrack, true);
+              void fadeInCurrentAudio();
+              return;
+            }
+          }
+        } catch {
+          // Keep the original provider fallback available if Audius lookup fails.
+        }
+      }
+
       // Audio-only playback: never start a YouTube IFrame/video player.
       // Native <audio> uses a direct provider stream, preview, or saved offline copy.
       if (track.provider === "local" || track.isFullTrack || !autoPlay) {

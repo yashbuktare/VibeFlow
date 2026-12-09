@@ -86,11 +86,11 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
   // Rotate seed groups by page so users can keep discovering new artists without loosening genre quality.
   if (!filters.query?.trim() && filters.genre === "indie") {
     const indieSeeds = [
+      "Bipul Chettri",
       "Anuv Jain",
       "Prateek Kuhad",
       "The Local Train",
       "When Chai Met Toast",
-      "Bipul Chettri",
       "Sajjan Raj Vaidya",
       "Taba Chake",
       "Parekh and Singh",
@@ -154,7 +154,7 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
     ]);
 
     const lowQualityMetadata =
-      /\b(?:no copyright|playlist|podcast|interview|radio|top\s*\d+\s*picks|music blogs|full album|track\s*\d+|album\s*[:_])/i;
+      /\b(?:no copyright|playlist|podcast|interview|radio|top\s*\d+\s*picks|music blogs|full album|track\s*\d+|album\s*[:_]|bootleg|mashup|remix|edit)\b/i;
     const providerTracks = [
       ...itunesBatches.flat(),
       ...spotifyBatches.flat(),
@@ -165,6 +165,7 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
         const artistNames = track.artistName
           .split(/\s*(?:,|&|\bfeat\.?\b|\bx\b)\s*/i)
           .filter(Boolean)
+          .slice(0, 1)
           .map((name) => ({ name }));
         const genre = curateTrackGenre({
           title: track.title,

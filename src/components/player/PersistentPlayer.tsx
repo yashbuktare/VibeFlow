@@ -736,13 +736,7 @@ export function PersistentPlayer() {
                               <span>
                                 30s preview snippet playing — full lyrics start from 0:00 of the full track.
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => void toggleYouTubeMode()}
-                                className="px-2.5 py-1 rounded-full bg-amber-400 text-black font-bold hover:opacity-90"
-                              >
-                                Play Full Song
-                              </button>
+                              <span className="text-amber-200/80">Audio preview only</span>
                             </div>
                           )}
 

@@ -8,14 +8,17 @@ import type { Track } from "@/types/music";
 export default function IndieDropPage() {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
 
-  const loadTracks = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
+  const loadTracks = useCallback(async (signal?: AbortSignal, offset = 0, append = false) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     setError("");
 
     try {
-      const response = await fetch("/api/music/search?genre=indie&limit=30", {
+      const response = await fetch(`/api/music/search?genre=indie&limit=30&offset=${offset}`, {
         cache: "no-store",
         signal,
       });
@@ -29,13 +32,22 @@ export default function IndieDropPage() {
 
       const data: { tracks?: Track[] } = await response.json();
       if (!signal?.aborted) {
-        setTracks(Array.isArray(data.tracks) ? data.tracks : []);
+        const incoming = Array.isArray(data.tracks) ? data.tracks : [];
+        setTracks((current) => {
+          if (!append) return incoming;
+          const seen = new Set(current.map((track) => track.id));
+          return [...current, ...incoming.filter((track) => !seen.has(track.id))];
+        });
+        setHasMore(incoming.length === 30);
       }
     } catch (err) {
       if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : "Could not load tracks.");
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
@@ -130,6 +142,20 @@ export default function IndieDropPage() {
             <Headphones aria-hidden="true" className="mx-auto h-8 w-8 text-fuchsia-300" />
             <p className="mt-3 text-sm text-zinc-300">No indie tracks are available in the catalog right now.</p>
             <p className="mt-1 text-xs text-zinc-500">Try refreshing later, or explore other genres.</p>
+          </div>
+        ) : null}
+
+        {!loading && tracks.length > 0 && hasMore ? (
+          <div className="flex justify-center pt-3">
+            <button
+              type="button"
+              onClick={() => void loadTracks(undefined, tracks.length, true)}
+              disabled={loadingMore}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-fuchsia-400/30 bg-fuchsia-400/10 px-6 py-3 text-sm font-bold text-fuchsia-100 transition hover:bg-fuchsia-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw aria-hidden="true" className={`h-4 w-4 ${loadingMore ? "animate-spin" : ""}`} />
+              {loadingMore ? "Finding more tracks…" : "Load more indie tracks"}
+            </button>
           </div>
         ) : null}
       </section>

@@ -30,9 +30,9 @@ export async function GET(req: NextRequest) {
     new Map(results.flat().map((track) => [track.id, track])).values()
   );
   const normalizeArtist = (value: string) =>
-    value.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+    value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const expectedArtist = normalizeArtist(primaryArtist);
-  const expectedTokens = expectedArtist.split(/\\s+/).filter((token) => token.length > 1);
+  const expectedTokens = expectedArtist.split(/\s+/).filter((token) => token.length > 1);
   const exact = hits.find((track) => {
     const sameTitle = normalizeBaseTitle(track.title) === normalizedTitle;
     const artistName = normalizeArtist(track.artistName);
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
       artistName === expectedArtist ||
       artistName.includes(expectedArtist) ||
       expectedArtist.includes(artistName);
-    const artistTokens = new Set(artistName.split(/\\s+/));
+    const artistTokens = new Set(artistName.split(/\s+/));
     const overlap = expectedTokens.filter((token) => artistTokens.has(token)).length;
     const strongTokenMatch =
       expectedTokens.length > 0 && overlap / expectedTokens.length >= 0.75;

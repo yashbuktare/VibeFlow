@@ -23,6 +23,35 @@ const INDIE_ARTISTS = new Set([
   "peter cat recording co",
   "swoopna suman",
   "albatross",
+  "ritviz",
+  "nucleya",
+  "ankur tewari",
+  "the f16s",
+  "parvaaz",
+  "aswekeepsearching",
+  "swarathma",
+  "thermal and a quarter",
+  "agam",
+  "avial",
+  "motherjane",
+  "skyharbor",
+  "the doorbeen",
+  "oaff",
+  "savera",
+  "cigarettes after sex",
+  "tame impala",
+  "the 1975",
+  "arctic monkeys",
+  "bon iver",
+  "phoebe bridgers",
+  "mitski",
+  "mac demarco",
+  "clairo",
+  "beabadoobee",
+  "lorde",
+  "vampire weekend",
+  "the strokes",
+  "florence and the machine",
 ]);
 
 const FOLK_ARTISTS = new Set([
@@ -61,9 +90,11 @@ export function curateTrackGenre(track: GenreCurationInput): GenreSlug {
     return "folk";
   }
 
+  const hasIndependentArtist = artistNames.some((name) => INDIE_ARTISTS.has(name));
+  if (hasIndependentArtist) return "indie";
+
   if (track.genre !== "indie") return track.genre;
 
-  const hasIndependentArtist = artistNames.some((name) => INDIE_ARTISTS.has(name));
   const hasIndependentRelease = INDEPENDENT_RELEASE_CONTEXT.test(context);
-  return hasIndependentArtist || hasIndependentRelease ? "indie" : "pop";
+  return hasIndependentRelease ? "indie" : "pop";
 }

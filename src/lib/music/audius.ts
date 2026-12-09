@@ -94,28 +94,37 @@ export async function searchAudiusTracks(
   url.searchParams.set("limit", String(limit));
 
   const startedAt = Date.now();
-  try {
-    const res = await fetch(url.toString(), {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; VibeFlow/1.0)",
-        Accept: "application/json",
-      },
-      next: { revalidate: 900 },
-    });
-    void db.logApiUsage({
-      provider: "audius",
-      endpoint: "/v1/tracks/search",
-      statusCode: res.status,
-      latencyMs: Date.now() - startedAt,
-    });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { data?: AudiusTrack[] };
-    return (json.data || [])
-      .map((item) => mapAudiusTrack(item, options.languageHint))
-      .filter((t): t is Track => Boolean(t));
-  } catch {
-    return [];
+  const providers = ["https://api.audius.co/v1", "https://discoveryprovider.audius.co/v1"];
+  for (const baseUrl of providers) {
+    try {
+      const endpoint = new URL(`${baseUrl}/tracks/search`);
+      endpoint.searchParams.set("query", query);
+      endpoint.searchParams.set("app_name", "VibeFlow");
+      endpoint.searchParams.set("limit", String(limit));
+      const res = await fetch(endpoint.toString(), {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; VibeFlow/1.0)",
+          Accept: "application/json",
+        },
+        next: { revalidate: 900 },
+      });
+      void db.logApiUsage({
+        provider: "audius",
+        endpoint: "/v1/tracks/search",
+        statusCode: res.status,
+        latencyMs: Date.now() - startedAt,
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { data?: AudiusTrack[] };
+      const tracks = (json.data || [])
+        .map((item) => mapAudiusTrack(item, options.languageHint))
+        .filter((t): t is Track => Boolean(t));
+      if (tracks.length > 0) return tracks;
+    } catch {
+      // Try the next official Audius discovery host.
+    }
   }
+  return [];
 }
 
 export async function getTrendingAudiusTracks(limit = 12): Promise<Track[]> {

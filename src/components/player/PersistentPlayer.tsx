@@ -23,7 +23,6 @@ import {
   Sliders,
   Sparkles,
   Trash2,
-  Video,
   Volume2,
   VolumeX,
   X,
@@ -162,7 +161,6 @@ export function PersistentPlayer() {
     playTrack,
     removeFromQueue,
     clearQueue,
-    toggleYouTubeMode,
     retryFullTrack,
     soundLab,
     updateSoundLab,
@@ -184,7 +182,6 @@ export function PersistentPlayer() {
     onError: (msg) => setOauthModalError(msg),
   });
   const [activeTab, setActiveTab] = useState<"artwork" | "lyrics" | "sound" | "queue">("artwork");
-  const [showVideoInFullscreen, setShowVideoInFullscreen] = useState(true);
   const [lyricScriptMode, setLyricScriptMode] = useState<"original" | "romanized" | "both">("both");
   const [aura, setAura] = useState<AlbumAura>(() => fallbackAuraFromSeed("VibeFlow"));
   const [offlineSaved, setOfflineSaved] = useState(false);
@@ -489,27 +486,7 @@ export function PersistentPlayer() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {youtubeMode ? (
-                    <button
-                      onClick={() => setShowVideoInFullscreen((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                        showVideoInFullscreen
-                          ? "bg-purple-600/25 border-purple-400 text-purple-200"
-                          : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
-                      }`}
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      {showVideoInFullscreen ? "Show Artwork" : "Show Video"}
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => void toggleYouTubeMode()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10 transition"
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      Full Track (YT)
-                    </button>
-                  )}
+                  <span className="text-[11px] text-zinc-500">Audio only</span>
                   <a
                     href={`https://music.youtube.com/search?q=${encodeURIComponent(`${currentTrack.title} ${currentTrack.artistName}`)}`}
                     target="_blank"

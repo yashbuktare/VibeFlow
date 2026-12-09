@@ -314,7 +314,7 @@ export function PersistentPlayer() {
   }, [currentTrack, isExpanded, activeTab, targetLyricsDuration]);
 
   const ytHostClass = youtubeMode
-    ? isExpanded && showVideoInFullscreen
+    ? isExpanded
       ? "fixed z-[60] top-24 left-4 right-4 lg:left-[max(2rem,calc(50%-34rem))] lg:right-[51%] aspect-video max-h-[380px] rounded-2xl overflow-hidden border border-[#ff6b2b]/40 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
       : "fixed z-40 bottom-24 right-4 w-[260px] h-[200px] rounded-xl overflow-hidden border border-[#ff6b2b]/40 shadow-2xl bg-black [&>iframe]:w-full [&>iframe]:h-full"
     : "hidden";
@@ -512,7 +512,7 @@ export function PersistentPlayer() {
               <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
                 {/* Left Artwork / Optional Video */}
                 <div className="lg:col-span-6 flex flex-col items-center">
-                  {youtubeMode && showVideoInFullscreen ? (
+                  {youtubeMode ? (
                     <div className="w-full aspect-video max-h-[380px] rounded-2xl border border-white/10 bg-black/40 flex items-center justify-center text-xs text-zinc-500">
                       Loading Video...
                     </div>

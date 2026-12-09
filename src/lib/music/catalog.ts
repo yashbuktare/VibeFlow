@@ -104,7 +104,8 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
       "The Strokes Florence and the Machine",
     ];
     const pageIndex = Math.floor(offset / limit);
-    const seedStart = (pageIndex * 4) % indieSeeds.length;
+    if (pageIndex >= Math.ceil(indieSeeds.length / 4)) return [];
+    const seedStart = pageIndex * 4;
     const pageSeeds = Array.from(
       { length: 4 },
       (_, index) => indieSeeds[(seedStart + index) % indieSeeds.length]
@@ -145,7 +146,7 @@ export async function searchCatalog(filters: SearchFilters): Promise<Track[]> {
       ...audiusBatches.flat(),
     ].map((track) => {
       const artistNames = track.artistName
-        .split(/\\s*(?:,|&|\\bfeat\\.?\\b|\\bx\\b)\\s*/i)
+        .split(/\s*(?:,|&|\bfeat\.?\b|\bx\b)\s*/i)
         .filter(Boolean)
         .map((name) => ({ name }));
       const genre = curateTrackGenre({

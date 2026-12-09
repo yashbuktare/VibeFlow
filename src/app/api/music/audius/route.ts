@@ -18,16 +18,33 @@ export async function GET(req: NextRequest) {
 
   const primaryArtist = splitIndividualArtists(artist)[0] || artist.split(",")[0].trim();
   const normalizedTitle = normalizeBaseTitle(title);
-  const hits = await searchAudiusTracks(`${title} ${primaryArtist}`, { limit: 10 });
+  const queries = Array.from(new Set([
+    `${title} ${primaryArtist}`,
+    title,
+    `${primaryArtist} ${title}`,
+  ]));
+  const results = await Promise.all(
+    queries.map((query) => searchAudiusTracks(query, { limit: 30 }))
+  );
+  const hits = Array.from(
+    new Map(results.flat().map((track) => [track.id, track])).values()
+  );
+  const normalizeArtist = (value: string) =>
+    value.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const expectedArtist = normalizeArtist(primaryArtist);
+  const expectedTokens = expectedArtist.split(/\\s+/).filter((token) => token.length > 1);
   const exact = hits.find((track) => {
     const sameTitle = normalizeBaseTitle(track.title) === normalizedTitle;
-    const artistName = track.artistName.toLowerCase();
-    const expectedArtist = primaryArtist.toLowerCase();
-    const sameArtist =
+    const artistName = normalizeArtist(track.artistName);
+    const directMatch =
       artistName === expectedArtist ||
       artistName.includes(expectedArtist) ||
       expectedArtist.includes(artistName);
-    return sameTitle && sameArtist && track.isFullTrack && Boolean(track.previewUrl);
+    const artistTokens = new Set(artistName.split(/\\s+/));
+    const overlap = expectedTokens.filter((token) => artistTokens.has(token)).length;
+    const strongTokenMatch =
+      expectedTokens.length > 0 && overlap / expectedTokens.length >= 0.75;
+    return sameTitle && (directMatch || strongTokenMatch) && track.isFullTrack && Boolean(track.previewUrl);
   });
 
   if (!exact) {

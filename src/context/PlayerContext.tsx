@@ -768,22 +768,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // 2. Directly play already-resolved permanent YouTube video ID (zero quota spent)
-      if (autoPlay && track.youtubeVideoId) {
-        await startYouTubeVideo(track.youtubeVideoId, [track.youtubeVideoId], track);
-        void fadeInCurrentAudio();
-        return;
-      }
-
-      // 3. Local offline tracks or Audius full-length MP3s play natively in <audio>
+      // Audio-only playback: never start a YouTube IFrame/video player.
+      // Native <audio> uses a direct provider stream, preview, or saved offline copy.
       if (track.provider === "local" || track.isFullTrack || !autoPlay) {
-        if (
-          !autoPlay &&
-          !track.isFullTrack &&
-          !track.youtubeVideoId &&
-          track.playbackType !== "audius_full" &&
-          track.playbackType !== "youtube_full"
-        ) {
+        if (!autoPlay && !track.isFullTrack && track.playbackType !== "audius_full") {
           setIsPreviewFallback(true);
         }
         await playHtmlAudioFallback(track, autoPlay);
@@ -800,61 +788,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const settings = loadAppSettings();
-      // 4. YouTube Data API v3 + IFrame Player (Primary full-track speaker)
-      if (youtubeAvailable && settings.preferFullTracks && settings.streamingQuality !== "data-saver") {
-        try {
-          const partyCodeParam = currentSourceContextRef.current.startsWith("party:")
-            ? `&partyCode=${encodeURIComponent(currentSourceContextRef.current.slice(6))}`
-            : "";
-          const res = await fetch(
-            `/api/music/youtube?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artistName)}&trackId=${encodeURIComponent(track.id)}&durationMs=${encodeURIComponent(String(track.durationMs || 0))}${partyCodeParam}`
-          );
-          if (res.status === 401) {
-            setIsPlaying(false);
-            setAuthGateOpen(true);
-            return;
-          }
-          const data = (await res.json()) as {
-            videoId?: string | null;
-            candidateIds?: string[];
-            configured?: boolean;
-            quotaExceeded?: boolean;
-            audiusFallbackUrl?: string | null;
-          };
-          if (data.videoId) {
-            await startYouTubeVideo(data.videoId, data.candidateIds || [data.videoId], track);
-            void fadeInCurrentAudio();
-            return;
-          }
-          if (data.audiusFallbackUrl) {
-            setIsPreviewFallback(false);
-            await playHtmlAudioFallback({ ...track, previewUrl: data.audiusFallbackUrl, isFullTrack: true }, autoPlay);
-            if (autoPlay) void fadeInCurrentAudio();
-            return;
-          }
-          if (data.quotaExceeded) {
-            setQuotaExceeded(true);
-            setPlaybackNotice(
-              "YouTube daily quota exhausted — playing 30s preview."
-            );
-            void fetch("/api/telemetry/playback-error", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                songExternalId: track.id,
-                provider: "youtube",
-                errorMessage: "YouTube daily quota exhausted — fell back to preview",
-              }),
-            }).catch(() => {});
-          }
-        } catch {
-          // Fall back to labelled 30s preview cleanly
-        }
-      }
-
-      // 5. Explicit 30s preview fallback
-      setIsPreviewFallback(true);
+      // Audio-only mode: use the track's direct audio URL/preview.
+      // YouTube is intentionally not used as a playback source because its iframe
+      // always represents a video player, even when visually hidden.
+      setIsPreviewFallback(!track.isFullTrack && track.playbackType !== "audius_full");
       await playHtmlAudioFallback(track, autoPlay);
       if (autoPlay) void fadeInCurrentAudio();
     },

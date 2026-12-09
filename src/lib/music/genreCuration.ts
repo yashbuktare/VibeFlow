@@ -69,7 +69,7 @@ const FOLK_ARTISTS = new Set([
   "prajagbhakt",
 ]);
 
-const SOUNDTRACK_CONTEXT = /\b(?:soundtrack|original motion picture|film score|ost)\b/i;
+const SOUNDTRACK_CONTEXT = /\b(?:soundtrack|original motion picture|film score|ost)\b|\(from\s+["“]|\bfrom\s+["“][^"”]+["”]/i;
 const FOLK_CONTEXT = /\b(?:folk|lok geet|lok geeth|bhajan|devotional|kirtan|marriage songs|wedding songs)\b/i;
 const INDEPENDENT_RELEASE_CONTEXT = /\b(?:indie|independent release|independent artist)\b/i;
 
